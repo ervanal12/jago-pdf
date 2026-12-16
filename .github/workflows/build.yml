@@ -1,0 +1,45 @@
+# Membangun installer Windows (.exe) dan Linux (.AppImage + .deb) otomatis di GitHub.
+# Cara memicu: (1) tab Actions > build > Run workflow, atau (2) dorong tag versi, mis. v1.0.0 (hasilnya otomatis masuk halaman Releases).
+name: build
+on:
+  workflow_dispatch: {}
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            cmd: npx electron-builder --win nsis --x64 --publish never
+            files: |
+              dist/*.exe
+          - os: ubuntu-latest
+            cmd: npx electron-builder --linux AppImage deb --x64 --publish never
+            files: |
+              dist/*.AppImage
+              dist/*.deb
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: ${{ matrix.cmd }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jago-pdf-${{ matrix.os }}
+          path: ${{ matrix.files }}
+          if-no-files-found: error
+      - name: Lampirkan ke halaman Releases (hanya saat tag v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ matrix.files }}
+          generate_release_notes: true

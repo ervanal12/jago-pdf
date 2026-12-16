@@ -1,0 +1,55 @@
+<!doctype html>
+<!-- Built with Clone Twist skill — dibuat oleh Ervan Alfian -->
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="generator" content="Clone Twist by Ervan Alfian">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; worker-src 'self' blob:; connect-src 'self' blob: data:">
+<link rel="icon" href="assets/jago-pdf-icon-fit.svg" type="image/svg+xml">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jago PDF</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="app">
+  <header id="menubar"><div class="brand"><img src="assets/jago-pdf-icon-fit.svg" width="24" height="24" alt="" style="display:block"><b>Jago PDF</b></div><nav id="menus"></nav><button id="btn-palette" class="ghost" title="Perintah cepat (Ctrl+K)">Cari perintah… <kbd>Ctrl+K</kbd></button></header>
+  <div id="tabs" role="tablist"></div>
+  <div id="toolbar"></div>
+  <div id="edbar" hidden></div>
+  <main id="main">
+    <aside id="side" hidden><div id="side-head"></div><div id="thumbs"></div></aside>
+    <section id="stage">
+      <div id="v-home" class="view"></div>
+      <div id="v-doc" class="view" hidden><div id="pages"></div></div>
+      <div id="v-calc" class="view" hidden></div>
+    </section>
+  </main>
+  <footer id="status"><span id="st-msg">Siap</span><span id="st-info"></span></footer>
+</div>
+<div id="toasts" aria-live="polite"></div>
+<script src="vendor/pdf-lib.min.js"></script>
+<script src="vendor/pdf.min.js"></script>
+<script src="../lib/core.js"></script>
+<script src="../lib/layout.js"></script>
+<script src="../lib/color.js"></script>
+<script src="../lib/impose.js"></script>
+<script src="../lib/gang.js"></script>
+<script src="../lib/tools.js"></script>
+<script src="../lib/burn.js"></script>
+<script src="js/util.js"></script>
+<script src="js/theme.js"></script>
+<script src="js/docs.js"></script>
+<script src="js/viewer.js"></script>
+<script src="js/editor.js"></script>
+<script src="js/tools-ui.js"></script>
+<script src="js/wizard.js"></script>
+<script src="js/files.js"></script>
+<script src="js/print.js"></script>
+<script src="js/closeguard.js"></script>
+<script src="js/autosave.js"></script>
+<script src="js/nota.js"></script>
+<script src="js/calc.js"></script>
+<script src="js/home.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>

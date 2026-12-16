@@ -1,0 +1,82 @@
+{
+  "name": "jago-pdf",
+  "version": "1.0.0",
+  "description": "Jago PDF - pembaca, editor, imposisi dan kalkulator cetak untuk percetakan",
+  "main": "main.js",
+  "author": "TODO brand",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "test": "node test/ops.test.js && node test/burn.test.js && node test/layout.test.js && node test/gang.test.js",
+    "dist:win": "electron-builder --win nsis --x64",
+    "dist:linux": "electron-builder --linux AppImage deb --x64"
+  },
+  "devDependencies": {
+    "electron": "33.2.1",
+    "electron-builder": "25.1.8",
+    "pdf-lib": "1.17.1",
+    "pdfjs-dist": "3.11.174",
+    "resedit": "^3.1.1"
+  },
+  "build": {
+    "appId": "id.jago.pdf",
+    "productName": "Jago PDF",
+    "copyright": "Built with Clone Twist skill — dibuat oleh Ervan Alfian",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "renderer/**",
+      "lib/**",
+      "build/icon.png",
+      "package.json"
+    ],
+    "fileAssociations": [
+      {
+        "ext": "pdf",
+        "name": "Dokumen PDF",
+        "role": "Editor",
+        "mimeType": "application/pdf"
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "include": "build/installer.nsh",
+      "language": "1057",
+      "createDesktopShortcut": true,
+      "artifactName": "Jago-PDF-Setup-${version}.${ext}"
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "icon": "build/icon.png",
+      "category": "Office",
+      "mimeTypes": [
+        "application/pdf"
+      ],
+      "synopsis": "Pembaca dan editor PDF untuk percetakan",
+      "maintainer": "Jago PDF <noreply@example.com>",
+      "artifactName": "Jago-PDF-${version}-${arch}.${ext}"
+    },
+    "afterPack": "build/afterPack.js"
+  }
+}
