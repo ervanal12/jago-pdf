@@ -7,7 +7,7 @@
   "license": "MIT",
   "scripts": {
     "start": "electron .",
-    "test": "node test/ops.test.js && node test/burn.test.js && node test/layout.test.js && node test/gang.test.js",
+    "test": "node test/ops.test.js && node test/burn.test.js && node test/layout.test.js && node test/gang.test.js && node test/crop.test.js",
     "dist:win": "electron-builder --win nsis --x64",
     "dist:linux": "electron-builder --linux AppImage deb --x64"
   },
