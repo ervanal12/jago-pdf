@@ -7,8 +7,11 @@
   "license": "MIT",
   "scripts": {
     "start": "electron .",
-    "test": "node test/ops.test.js && node test/burn.test.js && node test/layout.test.js && node test/gang.test.js && node test/crop.test.js",
-    "dist:win": "electron-builder --win nsis --x64",
+    "test": "node test/ops.test.js && node test/burn.test.js && node test/layout.test.js && node test/gang.test.js && node test/crop.test.js && node test/win-thumb.test.js",
+    "build:thumb": "powershell -NoProfile -ExecutionPolicy Bypass -File build/win-thumb/build.ps1",
+    "thumb:install": "powershell -NoProfile -ExecutionPolicy Bypass -File build/win-thumb/install.ps1",
+    "thumb:uninstall": "powershell -NoProfile -ExecutionPolicy Bypass -File build/win-thumb/uninstall.ps1",
+    "dist:win": "npm run build:thumb && electron-builder --win nsis --x64",
     "dist:linux": "electron-builder --linux AppImage deb --x64"
   },
   "devDependencies": {
@@ -52,7 +55,17 @@
         }
       ],
       "icon": "build/icon.png",
-      "signAndEditExecutable": false
+      "signAndEditExecutable": false,
+      "extraResources": [
+        {
+          "from": "build/win-thumb",
+          "to": "win-thumb",
+          "filter": [
+            "*.dll",
+            "*.ps1"
+          ]
+        }
+      ]
     },
     "nsis": {
       "oneClick": false,

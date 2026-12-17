@@ -35,6 +35,19 @@
   CreateShortCut "$SENDTO\Jago PDF - Gabungkan jadi PDF.lnk" "$INSTDIR\${APP_EXECUTABLE_FILENAME}" "--cmd=merge"
   CreateShortCut "$SENDTO\Jago PDF - Gambar ke PDF.lnk" "$INSTDIR\${APP_EXECUTABLE_FILENAME}" "--cmd=convert"
   CreateShortCut "$SENDTO\Jago PDF - Kompres PDF.lnk" "$INSTDIR\${APP_EXECUTABLE_FILENAME}" "--cmd=compress"
+  ; Daftarkan ekstensi pratinjau thumbnail halaman 1 PDF di Windows Explorer
+  StrCpy $0 "$INSTDIR\resources\win-thumb\JagoPdfThumb.dll"
+  WriteRegStr SHCTX "Software\Classes\CLSID\{8A4C6E21-5F9B-4D13-9C72-3E8A1F6B4D09}" "" "Jago PDF Thumbnail Provider"
+  WriteRegDWORD SHCTX "Software\Classes\CLSID\{8A4C6E21-5F9B-4D13-9C72-3E8A1F6B4D09}" "DisableProcessIsolation" 0
+  WriteRegStr SHCTX "Software\Classes\CLSID\{8A4C6E21-5F9B-4D13-9C72-3E8A1F6B4D09}\InprocServer32" "" "mscoree.dll"
+  WriteRegStr SHCTX "Software\Classes\CLSID\{8A4C6E21-5F9B-4D13-9C72-3E8A1F6B4D09}\InprocServer32" "ThreadingModel" "Both"
+  WriteRegStr SHCTX "Software\Classes\CLSID\{8A4C6E21-5F9B-4D13-9C72-3E8A1F6B4D09}\InprocServer32" "Class" "JagoPdfThumb.PdfThumbnailProvider"
+  WriteRegStr SHCTX "Software\Classes\CLSID\{8A4C6E21-5F9B-4D13-9C72-3E8A1F6B4D09}\InprocServer32" "Assembly" "JagoPdfThumb, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null"
+  WriteRegStr SHCTX "Software\Classes\CLSID\{8A4C6E21-5F9B-4D13-9C72-3E8A1F6B4D09}\InprocServer32" "RuntimeVersion" "v4.0.30319"
+  WriteRegStr SHCTX "Software\Classes\CLSID\{8A4C6E21-5F9B-4D13-9C72-3E8A1F6B4D09}\InprocServer32" "CodeBase" "file:///$0"
+  WriteRegStr SHCTX "Software\Classes\.pdf\ShellEx\{E357FCCD-A995-4576-B01F-234630154E96}" "" "{8A4C6E21-5F9B-4D13-9C72-3E8A1F6B4D09}"
+  WriteRegStr SHCTX "Software\Classes\.pdf" "TypeOverlay" ""
+  System::Call 'shell32.dll::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
 !macroend
 !macro customUnInstall
   DeleteRegKey SHCTX "Software\Classes\SystemFileAssociations\.pdf\shell\CetakinPDF"
@@ -51,4 +64,8 @@
   Delete "$SENDTO\Jago PDF - Gabungkan jadi PDF.lnk"
   Delete "$SENDTO\Jago PDF - Gambar ke PDF.lnk"
   Delete "$SENDTO\Jago PDF - Kompres PDF.lnk"
+  DeleteRegKey SHCTX "Software\Classes\CLSID\{8A4C6E21-5F9B-4D13-9C72-3E8A1F6B4D09}"
+  DeleteRegKey SHCTX "Software\Classes\.pdf\ShellEx\{E357FCCD-A995-4576-B01F-234630154E96}"
+  DeleteRegValue SHCTX "Software\Classes\.pdf" "TypeOverlay"
+  System::Call 'shell32.dll::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
 !macroend
