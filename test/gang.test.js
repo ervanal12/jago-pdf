@@ -21,12 +21,15 @@ const lay = (o) => KT.gangLayout({ sheet: 'A3+', item: A5, orient: 'auto', maxCo
   await ok('perataan: kiri-atas, tengah, kanan-bawah', () => {
     const base = { maxCols: 1, maxRows: 1 }, a = lay({ ...base, align: 'topleft' }), c = lay({ ...base, align: 'center' }), z = lay({ ...base, align: 'bottomright' });
     near(a.rects[0].x, 0); near(a.rects[0].y, a.SH - A5[1]); near(c.rects[0].x, (c.SW - A5[0]) / 2); near(c.rects[0].y, (c.SH - A5[1]) / 2); near(z.rects[0].x, z.SW - A5[0]); near(z.rects[0].y, 0);
-    const t = lay({ ...base, align: 'top' }), l = lay({ ...base, align: 'left' }); near(t.rects[0].x, (t.SW - A5[0]) / 2); near(t.rects[0].y, t.SH - A5[1]); near(l.rects[0].x, 0); near(l.rects[0].y, (l.SH - A5[1]) / 2); });
+    const t = lay({ ...base, align: 'top' }), l = lay({ ...base, align: 'left' }); near(t.rects[0].x, (t.SW - A5[0]) / 2); near(t.rects[0].y, t.SH - A5[1]); near(l.rects[0].x, 0); near(l.rects[0].y, (l.SH - A5[1]) / 2);
+  });
   await ok('hapus ruang kosong: lembar mengecil seukuran susunan + margin', () => {
     const a = lay({ trim: true }); near(KT.toMm(a.SW), 296); near(KT.toMm(a.SH), 420);
-    const b = lay({ trim: true, useMargins: true, edge: 5, gap: 3 }); near(KT.toMm(b.SW), 309); near(KT.toMm(b.SH), 433); });
+    const b = lay({ trim: true, useMargins: true, edge: 5, gap: 3 }); near(KT.toMm(b.SW), 309); near(KT.toMm(b.SH), 433);
+  });
   await ok('lembar otomatis butuh kolom & baris; jika diisi, mengikuti susunan', () => {
-    assert.equal(lay({ sheet: 'auto' }).ok, false); const l = lay({ sheet: 'auto', maxCols: 3, maxRows: 2 }); assert.deepEqual([l.ok, l.cols, l.rows], [true, 3, 2]); near(KT.toMm(l.SW), 444); near(KT.toMm(l.SH), 420); });
+    assert.equal(lay({ sheet: 'auto' }).ok, false); const l = lay({ sheet: 'auto', maxCols: 3, maxRows: 2 }); assert.deepEqual([l.ok, l.cols, l.rows], [true, 3, 2]); near(KT.toMm(l.SW), 444); near(KT.toMm(l.SH), 420);
+  });
   await ok('skala "fit" (N-up): kolom x baris pasti, sel mengisi lembar', () => { const l = lay({ sheet: 'A4', item: A4, scaleMode: 'fit', maxCols: 2, maxRows: 2 }); assert.deepEqual([l.cols, l.rows], [2, 2]); near(KT.toMm(l.cell.w), 105); near(KT.toMm(l.cell.h), 148.5); });
   await ok('skala persen 50%: A4 pada A3+ = 9 per lembar (potret 3x3)', () => { const l = lay({ item: A4, scaleMode: 'pct', scalePct: 50 }); assert.deepEqual([l.perSheet, l.orient], [9, 'portrait']); });
   await ok('item lebih besar dari lembar -> tidak muat', () => { const l = lay({ sheet: 'A4', item: [mm(400), mm(500)] }); assert.equal(l.ok, false); assert.ok(/Tidak muat/.test(l.error)); });
@@ -39,12 +42,27 @@ const lay = (o) => KT.gangLayout({ sheet: 'A3+', item: A5, orient: 'auto', maxCo
   await ok('jarak 3 mm -> 2 garis potong di tengah (x unik 4, total tanda 12)', () => { const g = KT.gangMarks(two(3), MK); assert.equal(g.segments.length, 12); assert.equal(g.segments.filter((s) => s.x1 === s.x2).length, 8); });
   await ok('tanda di luar (dist +): mulai di luar tepi atas/bawah susunan', () => {
     const r = two(0), by1 = Math.max(...r.map((q) => q.y + q.h)), by0 = Math.min(...r.map((q) => q.y)), g = KT.gangMarks(r, MK), v = g.segments.filter((s) => s.x1 === s.x2);
-    assert.ok(v.some((s) => Math.abs(s.y1 - (by1 + mm(2.5))) < 0.01 && Math.abs(s.y2 - (by1 + mm(7.5))) < 0.01)); assert.ok(v.some((s) => Math.abs(s.y1 - (by0 - mm(2.5))) < 0.01 && Math.abs(s.y2 - (by0 - mm(7.5))) < 0.01)); });
+    assert.ok(v.some((s) => Math.abs(s.y1 - (by1 + mm(2.5))) < 0.01 && Math.abs(s.y2 - (by1 + mm(7.5))) < 0.01)); assert.ok(v.some((s) => Math.abs(s.y1 - (by0 - mm(2.5))) < 0.01 && Math.abs(s.y2 - (by0 - mm(7.5))) < 0.01));
+  });
   await ok('tanda di dalam (dist -): tepat di dalam halaman', () => {
     const r = two(0), by1 = Math.max(...r.map((q) => q.y + q.h)), g = KT.gangMarks(r, { ...MK, dist: -2 }), v = g.segments.filter((s) => s.x1 === s.x2);
-    assert.ok(v.some((s) => Math.abs(s.y1 - (by1 - mm(2))) < 0.01 && Math.abs(s.y2 - (by1 - mm(7))) < 0.01)); });
+    assert.ok(v.some((s) => Math.abs(s.y1 - (by1 - mm(2))) < 0.01 && Math.abs(s.y2 - (by1 - mm(7))) < 0.01));
+  });
   await ok('gaya 2 = hanya sudut luar (8 tanda untuk 2 halaman)', () => assert.equal(KT.gangMarks(two(3), { ...MK, style: 2 }).segments.length, 8));
-  await ok('gaya 3 = siku (L) di 4 sudut luar (8 garis)', () => assert.equal(KT.gangMarks(two(3), { ...MK, style: 3 }).segments.length, 8));
+  await ok('gaya 3 = garis tepi luar + celah dalam antar halaman', () => {
+    assert.equal(KT.gangMarks(two(0), { ...MK, style: 3 }).segments.length, 10);
+    assert.equal(KT.gangMarks(two(3), { ...MK, style: 3 }).segments.length, 14);
+    const g2x2 = lay({ sheet: 'A4', item: [mm(90), mm(55)], maxCols: 2, maxRows: 2, useMargins: true, edge: 10, gap: 3 });
+    assert.equal(KT.gangMarks(g2x2.rects, { ...MK, style: 3 }).segments.length, 24);
+    const g2x2NoGap = lay({ sheet: 'A4', item: [mm(90), mm(55)], maxCols: 2, maxRows: 2, useMargins: true, edge: 10, gap: 0 });
+    const m0 = KT.gangMarks(g2x2NoGap.rects, { ...MK, style: 3 });
+    assert.equal(m0.segments.length, 14);
+    const ix = g2x2NoGap.rects[0].x + g2x2NoGap.rects[0].w, iy = g2x2NoGap.rects[0].y, a = mm(5) / 2;
+    assert.ok(m0.segments.some((s) => Math.abs(s.x1 - (ix - a)) < 0.01 && Math.abs(s.x2 - (ix + a)) < 0.01 && Math.abs(s.y1 - iy) < 0.01 && Math.abs(s.y2 - iy) < 0.01));
+    assert.ok(m0.segments.some((s) => Math.abs(s.y1 - (iy - a)) < 0.01 && Math.abs(s.y2 - (iy + a)) < 0.01 && Math.abs(s.x1 - ix) < 0.01 && Math.abs(s.x2 - ix) < 0.01));
+    const gWide = KT.gangMarks(two(20), { ...MK, style: 3 });
+    assert.equal(gWide.segments.length, 16);
+  });
   await ok('gaya 4 = putus-putus', () => { const g = KT.gangMarks(two(3), { ...MK, style: 4 }); assert.ok(g.segments.length === 12 && g.segments.every((s) => s.dash)); });
   await ok('gaya 5 = plus di tiap posisi potong (10 posisi x 2 garis)', () => assert.equal(KT.gangMarks(two(0), { ...MK, style: 5 }).segments.length, 20));
   await ok('bingkai: satu kotak per halaman', () => { const g = KT.gangMarks(two(3), { ...MK, frames: true }); assert.equal(g.frames.length, 2); });
@@ -64,3 +82,4 @@ const lay = (o) => KT.gangLayout({ sheet: 'A3+', item: A5, orient: 'auto', maxCo
   await ok('jarak 0 dengan garis potong tidak error (dulu ditolak)', async () => { const b = await KT.gang(card, { ...base, mode: 'step', pages: '1', gap: 0, edge: 5, marks: true, mark: { style: 1, dist: 2.5, len: 5, width: 0, color: 'black' } }); assert.equal((await pagesOf(b)).length, 1); });
   console.log(fails ? `ADA ${fails} YANG GAGAL` : 'SEMUA OK (gang)'); process.exit(fails ? 1 : 0);
 })();
+

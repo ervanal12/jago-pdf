@@ -6,7 +6,7 @@ const Wizard = {
     marks: true, mark: { style: 1, dist: 2.5, len: 5, width: 0, color: 'reg' }, frames: false, sheet: 'A3+', orient: 'auto', maxCols: 0, maxRows: 0, align: 'center',
     scalePct: 100, pair: false, order: 'lr', rotate: '0', pages: 'semua' }),
   ALIGN: [['topleft', 'Kiri atas'], ['top', 'Atas'], ['topright', 'Kanan atas'], ['left', 'Kiri'], ['center', 'Tengah'], ['right', 'Kanan'], ['bottomleft', 'Kiri bawah'], ['bottom', 'Bawah'], ['bottomright', 'Kanan bawah']],
-  STYLES: ['Garis di tiap tepi halaman', 'Hanya di sudut luar', 'Siku (L) di sudut luar', 'Garis putus-putus', 'Tanda plus (+)'],
+  STYLES: ['Garis di tiap tepi halaman', 'Hanya di sudut luar', 'Garis di tepi luar dan tengah antar halaman', 'Garis putus-putus', 'Tanda plus (+)'],
 
   open(id) {
     const d = Docs.cur; if (!d) return toast('Buka dokumen PDF dulu.', true);
@@ -93,7 +93,7 @@ const Wizard = {
     const draw = () => {
       lab.textContent = `Gaya ${s} dari 5`; name.textContent = Wizard.STYLES[s - 1];
       const c = cv.getContext('2d'); c.clearRect(0, 0, 330, 250); const rects = [];
-      for (let r = 0; r < 2; r++) for (let q = 0; q < 2; q++) rects.push({ x: 75 + q * 62, y: 150 - r * 52, w: 56, h: 46 }); // y ke atas, satuan piksel
+      for (let r = 0; r < 2; r++) for (let q = 0; q < 2; q++) rects.push({ x: 96 + q * 72, y: 134 - r * 62, w: 56, h: 46 }); // y ke atas, satuan piksel
       c.fillStyle = '#e4e4e4'; c.strokeStyle = '#000'; c.lineWidth = 2; rects.forEach((r) => { c.fillRect(r.x, 250 - r.y - r.h, r.w, r.h); c.strokeRect(r.x, 250 - r.y - r.h, r.w, r.h); });
       const g = KT.gangMarks(rects, { style: s, dist: 2, len: 4 }); c.lineWidth = 1; // pratinjau: jarak dan panjang tetap agar mudah dibaca
       g.segments.forEach((q) => { c.setLineDash(q.dash ? [3, 2] : []); c.beginPath(); c.moveTo(q.x1, 250 - q.y1); c.lineTo(q.x2, 250 - q.y2); c.stroke(); }); c.setLineDash([]);
