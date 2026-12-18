@@ -10,6 +10,9 @@ using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
 using System.Threading;
 
+[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyFileVersion("1.0.0.0")]
+
 namespace JagoPdfThumb
 {
     public enum WTS_ALPHATYPE
@@ -258,7 +261,8 @@ namespace JagoPdfThumb
             try
             {
                 int maxDim = (int)Math.Max(32, Math.Min(1024, cx));
-                using (Bitmap bmp = RenderPdfBytes(_pdfBytes, maxDim, LoadEmbeddedBadge()))
+                using (Image badge = LoadEmbeddedBadge())
+                using (Bitmap bmp = RenderPdfBytes(_pdfBytes, maxDim, badge))
                 {
                     if (bmp == null) return unchecked((int)0x80004005);
                     phbmp = bmp.GetHbitmap(Color.FromArgb(0));
@@ -293,13 +297,42 @@ namespace JagoPdfThumb
             }
         }
 
+        private static readonly object _badgeLock = new object();
+        private static byte[] _badgeBytes;
+
         private static Image LoadEmbeddedBadge()
         {
             try
             {
-                Assembly asm = Assembly.GetExecutingAssembly();
-                Stream s = asm.GetManifestResourceStream("JagoPdfThumb.icon.png");
-                if (s != null) return Image.FromStream(s);
+                byte[] bytes = _badgeBytes;
+                if (bytes == null)
+                {
+                    lock (_badgeLock)
+                    {
+                        if (_badgeBytes == null)
+                        {
+                            Assembly asm = Assembly.GetExecutingAssembly();
+                            using (Stream s = asm.GetManifestResourceStream("JagoPdfThumb.icon.png"))
+                            {
+                                if (s != null)
+                                {
+                                    using (MemoryStream ms = new MemoryStream())
+                                    {
+                                        s.CopyTo(ms);
+                                        _badgeBytes = ms.ToArray();
+                                    }
+                                }
+                            }
+                        }
+                        bytes = _badgeBytes;
+                    }
+                }
+                if (bytes == null || bytes.Length == 0) return null;
+                using (MemoryStream ms = new MemoryStream(bytes))
+                using (Image img = Image.FromStream(ms))
+                {
+                    return new Bitmap(img);
+                }
             }
             catch { }
             return null;

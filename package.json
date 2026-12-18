@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "description": "Jago PDF - pembaca, editor, imposisi dan kalkulator cetak untuk percetakan",
   "main": "main.js",
-  "author": "TODO brand",
+  "author": "Ervan Alfian",
   "license": "MIT",
   "scripts": {
     "start": "electron .",

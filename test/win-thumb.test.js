@@ -23,7 +23,21 @@ fs.mkdirSync(out, { recursive: true });
 
   const psTest = `
     Add-Type -Path ${JSON.stringify(dllPath)}
+    $asm = [JagoPdfThumb.PdfThumbnailProvider].Assembly.GetName().Version.ToString()
+    if ($asm -ne '1.0.0.0') { throw "Versi assembly tidak sesuai: $asm" }
     [JagoPdfThumb.PdfThumbnailProvider]::RenderFileToPng(${JSON.stringify(pdf1)}, ${JSON.stringify(png1)}, 256, ${JSON.stringify(path.join(root, 'build', 'icon.png'))})
+    # Uji antarmuka COM IInitializeWithFile + IThumbnailProvider.GetThumbnail berulang (simulasi banyak PDF)
+    Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public class GdiHelper { [DllImport("gdi32.dll")] public static extern bool DeleteObject(IntPtr h); }'
+    for ($k = 0; $k -lt 6; $k++) {
+      $prov = New-Object JagoPdfThumb.PdfThumbnailProvider
+      $hr1 = ([JagoPdfThumb.IInitializeWithFile]$prov).Initialize(${JSON.stringify(pdf1)}, 0)
+      if ($hr1 -ne 0) { throw "Initialize gagal: $hr1" }
+      $hbmp = [IntPtr]::Zero
+      $alpha = [JagoPdfThumb.WTS_ALPHATYPE]::WTSAT_UNKNOWN
+      $hr2 = ([JagoPdfThumb.IThumbnailProvider]$prov).GetThumbnail(256, [ref]$hbmp, [ref]$alpha)
+      if ($hr2 -ne 0 -or $hbmp -eq [IntPtr]::Zero) { throw "GetThumbnail gagal: hr=$hr2" }
+      [GdiHelper]::DeleteObject($hbmp) | Out-Null
+    }
   `;
   execFileSync('powershell', ['-NoProfile', '-Command', psTest], { stdio: 'inherit' });
 
