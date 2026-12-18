@@ -8,7 +8,7 @@ contextBridge.exposeInMainWorld('kt', {
   onCloseRequest: (fn) => ipcRenderer.on('close-request', () => fn()), closeAck: inv('close-ack'), closeNow: inv('close-now'),
   recoveryWrite: inv('recovery-write'), recoveryList: inv('recovery-list'), recoveryRead: inv('recovery-read'), recoveryDelete: inv('recovery-delete'), recoveryClear: inv('recovery-clear'),
   version: inv('app-version'),
-  printers: inv('printers'), fonts: inv('fonts'), tempWrite: inv('temp-write'), tempClear: inv('temp-clear'), printJob: inv('print-job'),
+  printers: inv('printers'), printerProps: inv('printer-props'), fonts: inv('fonts'), tempWrite: inv('temp-write'), tempClear: inv('temp-clear'), printJob: inv('print-job'),
   pathFor: (f) => webUtils.getPathForFile(f),
   onLaunch: (fn) => ipcRenderer.on('launch', (_e, r) => fn(r)),
 });

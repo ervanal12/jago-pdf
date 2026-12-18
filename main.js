@@ -158,7 +158,20 @@ ipcMain.handle('print-html', async (_e, html) => { // receipt printing in a hidd
 // ---------- cetak: halaman dirender di renderer (JPEG), dicetak lewat sistem cetak Chromium ----------
 const PRINT_TMP = path.join(os.tmpdir(), 'jago-pdf-print');
 const inTmp = (p) => typeof p === 'string' && path.resolve(p).startsWith(PRINT_TMP + path.sep);
-ipcMain.handle('printers', async () => (win ? (await win.webContents.getPrintersAsync()).map((p) => ({ name: p.name, displayName: p.displayName || p.name, isDefault: !!p.isDefault })) : []));
+ipcMain.handle('printers', async () => (win ? (await win.webContents.getPrintersAsync()).map((p) => ({ name: p.name, displayName: p.displayName || p.name, description: p.description || '', status: p.status ?? 0, isDefault: !!p.isDefault })) : []));
+ipcMain.handle('printer-props', async (_e, name) => {
+  if (!win || !name || name === '__pdf') return { ok: false, reason: 'Pilih printer fisik terlebih dahulu.' };
+  const list = await win.webContents.getPrintersAsync();
+  const hit = list.find((p) => p.name === name);
+  if (!hit) return { ok: false, reason: 'Printer tidak ditemukan: ' + name };
+  const { execFile } = require('child_process');
+  if (process.platform === 'win32') {
+    execFile('rundll32.exe', ['printui.dll,PrintUIEntry', '/e', '/n', hit.name], () => {});
+    return { ok: true };
+  }
+  execFile('system-config-printer', [], (err) => { if (err) shell.openExternal('http://localhost:631/printers/').catch(() => {}); });
+  return { ok: true };
+});
 let _sysFonts = null;
 ipcMain.handle('fonts', async () => {
   if (_sysFonts) return _sysFonts;
