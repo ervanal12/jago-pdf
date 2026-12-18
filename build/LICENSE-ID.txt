@@ -1,0 +1,30 @@
+SYARAT DAN KETENTUAN PENGGUNAAN JAGO PDF
+========================================
+
+Dengan memasang dan menggunakan aplikasi Jago PDF, Anda menyetujui syarat dan ketentuan berikut:
+
+1. Penggunaan Aplikasi
+   Jago PDF adalah aplikasi desktop untuk membaca, mengedit, menyusun halaman (imposisi), mengonversi, mengompres, mencetak dokumen PDF, dan menghitung biaya cetak. Anda dapat menggunakan aplikasi ini untuk kebutuhan pribadi maupun usaha percetakan/perkantoran.
+
+2. Privasi dan Pemrosesan Lokal
+   Seluruh proses pembacaan, pengeditan, pemangkasan, penggabungan, kompresi, dan pencetakan dokumen berjalan 100% secara lokal di komputer Anda. Jago PDF tidak mengirim berkas, data pelanggan, atau isi dokumen Anda ke internet atau server pihak ketiga.
+
+3. Tanggung Jawab Pengguna
+   - Anda bertanggung jawab penuh atas berkas PDF dan dokumen yang Anda buka, ubah, atau cetak.
+   - Disarankan selalu menyimpan salinan cadangan (backup) dokumen penting sebelum melakukan perubahan besar.
+   - Fitur "Tanda tangan" di Jago PDF adalah tanda tangan visual (gambar), bukan tanda tangan digital tersertifikasi secara kriptografi.
+   - Fitur "Edit teks" bekerja dengan menutup teks lama lalu menulis teks baru (bukan redaksi permanen untuk dokumen rahasia).
+
+4. Pembaruan dan Penghapusan
+   Saat memperbarui Jago PDF ke versi baru, pengaturan dan cadangan lokal pengguna tetap dipertahankan. Anda dapat menghapus aplikasi kapan saja melalui menu Windows "Add or Remove Programs" (Apps & Features), yang juga akan membersihkan menu klik kanan dan ekstensi thumbnail Jago PDF.
+
+5. Batasan Garansi
+   Aplikasi ini disediakan "sebagaimana adanya" (as is) tanpa jaminan tersurat maupun tersirat. Pengembang tidak bertanggung jawab atas kehilangan data, kesalahan hasil cetak, atau kerugian lain yang timbul dari penggunaan aplikasi.
+
+6. Lisensi dan Komponen Pihak Ketiga
+   Jago PDF dibuat oleh Ervan Alfian dan menggunakan pustaka sumber terbuka:
+   - pdf-lib (Lisensi MIT)
+   - PDF.js (Lisensi Apache-2.0)
+   - Electron dan Chromium (Lisensi MIT dan lisensi terbuka lainnya)
+
+Jika Anda menyetujui seluruh syarat dan ketentuan di atas, centang kotak persetujuan di bawah ini untuk melanjutkan pemasangan atau pembaruan Jago PDF.

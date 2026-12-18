@@ -51,6 +51,7 @@ input[type=text],input[type=number],select,textarea{background:var(--panel2);bor
 .textLayer span,.textLayer br{color:transparent;position:absolute;white-space:pre;cursor:text;transform-origin:0 0}
 .textLayer ::selection{background:var(--accent-sel)}.textLayer span.hit{background:rgba(250,204,21,.55);border-radius:2px}
 .tool-edit .textLayer span:hover{outline:1px dashed var(--accent);background:var(--accent-hover);cursor:pointer}
+.tool-hand{cursor:grab}.tool-hand.grabbing{cursor:grabbing;user-select:none}.tool-hand .textLayer,.tool-hand .textLayer span{cursor:grab;user-select:none}.tool-hand.grabbing .textLayer,.tool-hand.grabbing .textLayer span{cursor:grabbing}
 .ovl{position:absolute;inset:0;pointer-events:none}.ovl.active{pointer-events:auto;cursor:crosshair}
 .ob{position:absolute;pointer-events:auto}.ob.sel{outline:1.5px solid #2563eb}
 .ob .hd{position:absolute;right:-6px;bottom:-6px;width:11px;height:11px;background:#2563eb;border:1px solid #fff;cursor:nwse-resize;display:none}.ob.sel .hd{display:block}

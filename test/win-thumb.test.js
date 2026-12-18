@@ -6,14 +6,14 @@ if (process.platform !== 'win32') { console.log('skip win-thumb (khusus Windows)
 require('../lib/core.js'); require('../lib/tools.js');
 const KT = globalThis.KT, root = path.join(__dirname, '..');
 const thumbDir = path.join(root, 'build', 'win-thumb');
-const dllPath = path.join(thumbDir, 'JagoPdfThumb.dll');
 const buildScript = path.join(thumbDir, 'build.ps1');
 const out = path.join(__dirname, 'out', 'win-thumb');
+const dllPath = path.join(out, 'JagoPdfThumb.test.dll');
 fs.mkdirSync(out, { recursive: true });
 
 (async () => {
   assert.ok(fs.existsSync(buildScript), 'build/win-thumb/build.ps1 belum ada');
-  execFileSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', buildScript], { stdio: 'inherit' });
+  execFileSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', buildScript, '-OutPath', dllPath], { stdio: 'inherit' });
   assert.ok(fs.existsSync(dllPath), 'JagoPdfThumb.dll gagal dibuat');
 
   // Buat 2 PDF contoh (potret A4 berwarna & lanskap A5) lalu uji render thumbnail lewat DLL

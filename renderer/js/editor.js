@@ -3,9 +3,23 @@
 // "Edit teks" = cover-and-replace (white box + new text); it does not delete the hidden original text layer.
 const FONT_CSS = { Helvetica: 'Helvetica, Arial, "Liberation Sans", sans-serif', Times: '"Times New Roman", Times, "Liberation Serif", serif', Courier: '"Courier New", Courier, "Liberation Mono", monospace' };
 const Editor = {
-  tool: 'hand', sel: null, pending: null,
-  p: { color: '#c00000', size: 14, font: 'Helvetica', bold: false, italic: false, width: 1.5 },
+  tool: 'hand', sel: null, pending: null, sysFonts: [], fontsLoaded: false,
+  p: { color: '#c00000', size: 14, font: 'Helvetica', bold: false, italic: false, underline: false, width: 1.5 },
   TOOLS: [['hand', '✋ Tangan'], ['select', '↖ Pilih'], ['text', 'T Teks'], ['edit', '✎ Edit teks'], ['white', '▭ Tutup putih'], ['rect', '□ Kotak'], ['hl', '▬ Sorot'], ['line', '╱ Garis'], ['img', '🖼 Gambar'], ['sig', '✍ Tanda tangan']],
+};
+Editor.fontCss = (name) => FONT_CSS[name] || (name ? `"${String(name).replace(/"/g, '')}", sans-serif` : FONT_CSS.Helvetica);
+Editor.loadFonts = () => {
+  if (Editor._fontPromise) return Editor._fontPromise;
+  Editor._fontPromise = (async () => {
+    try {
+      const list = kt.fonts ? await kt.fonts() : [];
+      const std = new Set(Object.keys(FONT_CSS));
+      Editor.sysFonts = (Array.isArray(list) ? list : []).filter((f) => f && !std.has(f));
+      if (Shell.view === 'doc') Editor.drawBar();
+    } catch (e) { /* abaikan bila tidak tersedia */ }
+    return Editor.sysFonts;
+  })();
+  return Editor._fontPromise;
 };
 const pt = (px) => px / ZF();
 const objs = (i) => (Docs.cur.ovl[i] = Docs.cur.ovl[i] || []);
@@ -14,23 +28,31 @@ const pageEl = (i) => pagesEl().children[i];
 Editor.setTool = (t) => {
   Editor.tool = t; Editor.deselect();
   $('#v-doc').classList.toggle('tool-edit', t === 'edit');
+  $('#v-doc').classList.toggle('tool-hand', t === 'hand');
   Editor.activate(); Editor.drawBar();
   if (t === 'img') Editor.pickImage(); else if (t === 'sig') Editor.pickSignature();
 };
 Editor.drawBar = () => {
   const bar = clear($('#edbar')); bar.hidden = Shell.view !== 'doc'; if (bar.hidden) return;
+  if (!Editor._fontPromise) Editor.loadFonts();
+  $('#v-doc').classList.toggle('tool-hand', Editor.tool === 'hand');
   const P = Editor.p, o = Editor.sel && Editor.sel.o;
   bar.append(...Editor.TOOLS.map(([k, l]) => h('button', { class: 'ghost' + (Editor.tool === k ? ' on' : ''), onclick: () => Editor.setTool(k) }, l)), h('span', { class: 'sep' }));
-  const set = (k, v) => { P[k] = v; if (o) { const map = { color: o.t === 'text' ? 'color' : o.t === 'rect' ? 'stroke' : o.t === 'hl' ? 'fill' : 'color', size: 'size', font: 'font', bold: 'bold', italic: 'italic', width: 'width' }; if (o.t === 'text' || k === 'color' || k === 'width') o[map[k]] = v; if (o.t === 'rect' && k === 'color') o.stroke = v; Editor.refreshPage(pageEl(Editor.sel.i)); Editor.reselect(); } };
+  const set = (k, v) => { P[k] = v; if (o) { const map = { color: o.t === 'text' ? 'color' : o.t === 'rect' ? 'stroke' : o.t === 'hl' ? 'fill' : 'color', size: 'size', font: 'font', bold: 'bold', italic: 'italic', underline: 'underline', width: 'width' }; if (o.t === 'text' || k === 'color' || k === 'width') o[map[k]] = v; if (o.t === 'rect' && k === 'color') o.stroke = v; Editor.refreshPage(pageEl(Editor.sel.i)); Editor.reselect(); } };
+  const fontSel = h('select', { title: 'Jenis huruf', style: { maxWidth: '170px' }, onchange: (e) => set('font', e.target.value) },
+    h('optgroup', { label: 'Font standar PDF' }, Object.keys(FONT_CSS).map((f) => h('option', { value: f, selected: f === P.font }, f))),
+    Editor.sysFonts.length ? h('optgroup', { label: `Font komputer (${Editor.sysFonts.length})` }, Editor.sysFonts.map((f) => h('option', { value: f, selected: f === P.font }, f))) : null);
   bar.append(
-    h('select', { title: 'Jenis huruf', onchange: (e) => set('font', e.target.value) }, Object.keys(FONT_CSS).map((f) => h('option', { selected: f === P.font }, f))),
+    fontSel,
     h('input', { type: 'number', min: 4, max: 200, value: Math.round(P.size * 10) / 10, style: { width: '58px' }, title: 'Ukuran huruf (pt)', onchange: (e) => set('size', +e.target.value || 12) }),
-    h('button', { class: P.bold ? 'on' : '', onclick: () => { set('bold', !P.bold); Editor.drawBar(); } }, 'B'), h('button', { class: P.italic ? 'on' : '', onclick: () => { set('italic', !P.italic); Editor.drawBar(); } }, 'I'),
+    h('button', { class: P.bold ? 'on' : '', title: 'Tebal (Bold)', onclick: () => { set('bold', !P.bold); Editor.drawBar(); } }, 'B'),
+    h('button', { class: P.italic ? 'on' : '', title: 'Miring (Italic)', style: { fontStyle: 'italic' }, onclick: () => { set('italic', !P.italic); Editor.drawBar(); } }, 'I'),
+    h('button', { class: P.underline ? 'on' : '', title: 'Garis bawah (Underline)', style: { textDecoration: 'underline' }, onclick: () => { set('underline', !P.underline); Editor.drawBar(); } }, 'U'),
     h('input', { type: 'color', value: P.color, title: 'Warna', onchange: (e) => set('color', e.target.value) }),
     h('input', { type: 'number', min: 0.5, max: 20, step: 0.5, value: P.width, style: { width: '58px' }, title: 'Tebal garis', onchange: (e) => set('width', +e.target.value || 1) }),
     h('button', { class: 'ghost', onclick: () => Editor.remove() }, '🗑 Hapus objek'), h('small', { style: { color: 'var(--mute)' } }, Editor.hint()));
 };
-Editor.hint = () => ({ hand: 'Geser dokumen, pilih/salin teks.', select: 'Klik objek untuk memilih, seret untuk memindah, Delete untuk menghapus.', text: 'Klik di halaman lalu ketik. Klik ganda objek teks untuk mengubah isinya.', edit: 'Klik teks asli di halaman untuk menggantinya (ditutup putih lalu ditulis ulang).', white: 'Seret untuk menutup area dengan warna putih.', rect: 'Seret untuk menggambar kotak.', hl: 'Seret untuk menyorot.', line: 'Seret untuk menarik garis.', img: 'Klik di halaman untuk menaruh gambar.', sig: 'Klik di halaman untuk menaruh tanda tangan.' }[Editor.tool] || '');
+Editor.hint = () => ({ hand: 'Seret untuk menggeser dokumen.', select: 'Klik objek untuk memilih, seret untuk memindah, Delete untuk menghapus.', text: 'Klik di halaman lalu ketik. Klik ganda objek teks untuk mengubah isinya.', edit: 'Klik teks asli di halaman untuk menggantinya (ditutup putih lalu ditulis ulang).', white: 'Seret untuk menutup area dengan warna putih.', rect: 'Seret untuk menggambar kotak.', hl: 'Seret untuk menyorot.', line: 'Seret untuk menarik garis.', img: 'Klik di halaman untuk menaruh gambar.', sig: 'Klik di halaman untuk menaruh tanda tangan.' }[Editor.tool] || '');
 
 // ---------- rendering objects ----------
 Editor.refreshPage = (el) => {
@@ -43,7 +65,7 @@ Editor.mk = (o, i) => {
   const z = ZF(); let el;
   if (o.t === 'text') {
     el = h('div', { class: 'ob txt', contentEditable: 'false', spellcheck: false }, o.text);
-    Object.assign(el.style, { whiteSpace: 'pre', fontSize: o.size * z + 'px', color: o.color, fontFamily: FONT_CSS[o.font] || FONT_CSS.Helvetica, fontWeight: o.bold ? 700 : 400, fontStyle: o.italic ? 'italic' : 'normal' });
+    Object.assign(el.style, { whiteSpace: 'pre', fontSize: o.size * z + 'px', color: o.color, fontFamily: Editor.fontCss(o.font), fontWeight: o.bold ? 700 : 400, fontStyle: o.italic ? 'italic' : 'normal', textDecoration: o.underline ? 'underline' : 'none' });
     el.addEventListener('input', () => { o.text = el.innerText.replace(/\n$/, ''); });
     el.addEventListener('dblclick', () => Editor.edit(el));
     el.addEventListener('blur', () => { el.contentEditable = 'false'; o.text = el.innerText.replace(/\n$/, ''); if (!o.text.trim()) Editor.drop(o, i); else { o.w = pt(el.offsetWidth); o.h = pt(el.offsetHeight); } });
@@ -69,7 +91,7 @@ Editor.edit = (el) => { el.contentEditable = 'plaintext-only'; el.focus(); const
 Editor.select = (el, o, i) => { Editor.deselect(); Editor.sel = { el, o, i }; el.classList.add('sel'); Editor.syncProps(o); };
 Editor.reselect = () => { const s = Editor.sel; if (!s) return; const el = [...pageEl(s.i).querySelectorAll('.ob')].find((e) => e._o === s.o); if (el) { Editor.sel.el = el; el.classList.add('sel'); } };
 Editor.deselect = () => { if (Editor.sel) Editor.sel.el.classList.remove('sel'); Editor.sel = null; };
-Editor.syncProps = (o) => { if (o.t === 'text') Object.assign(Editor.p, { color: o.color, size: o.size, font: o.font, bold: !!o.bold, italic: !!o.italic }); };
+Editor.syncProps = (o) => { if (o.t === 'text') Object.assign(Editor.p, { color: o.color, size: o.size, font: o.font, bold: !!o.bold, italic: !!o.italic, underline: !!o.underline }); };
 Editor.remove = () => { const s = Editor.sel; if (s) Editor.drop(s.o, s.i); };
 Editor.touch = () => { Docs.cur.dirty = true; Shell.updateChrome(); };
 
@@ -98,7 +120,7 @@ Editor.bindOvl = (el, i) => {
     if (e.target !== ov) return;
     const r = ov.getBoundingClientRect(), x = pt(e.clientX - r.left), y = pt(e.clientY - r.top), t = Editor.tool, P = Editor.p;
     if (!Docs.cur.ovl[i]) Docs.cur.ovl[i] = [];
-    if (t === 'text') { const o = { t: 'text', x, y: y - P.size / 2, text: 'Teks', size: P.size, color: P.color, font: P.font, bold: P.bold, italic: P.italic }; objs(i).push(o); Editor.add(o, i, true); Editor.touch(); return; }
+    if (t === 'text') { const o = { t: 'text', x, y: y - P.size / 2, text: 'Teks', size: P.size, color: P.color, font: P.font, bold: P.bold, italic: P.italic, underline: P.underline }; objs(i).push(o); Editor.add(o, i, true); Editor.touch(); return; }
     if ((t === 'img' || t === 'sig') && Editor.pending) {
       const g = Editor.pending, w = t === 'sig' ? 150 : Math.min(300, g.w * 0.75), o = { t: 'img', x, y, w, h: (w * g.h) / g.w, data: g.data, mime: g.mime, url: g.url };
       objs(i).push(o); Editor.add(o, i); Editor.pending = null; Editor.touch(); Editor.setTool('select'); Editor.select(...Editor.find(o, i)); return;
@@ -130,7 +152,7 @@ document.addEventListener('click', (e) => {
   if (!Docs.cur.ovl[i]) Docs.cur.ovl[i] = [];
   const x = pt(r.left - pr.left), y = pt(r.top - pr.top), w = pt(r.width), hh = pt(r.height);
   const cover = { t: 'white', x: x - 1.5, y: y - 1, w: w + 3, h: hh * 1.15 + 1 };
-  const o = { t: 'text', x, y: y - size * 0.04, text: span.textContent, size, color: '#000000', font, bold: /bold/i.test(cs.fontWeight) || +cs.fontWeight >= 600, italic: false };
+  const o = { t: 'text', x, y: y - size * 0.04, text: span.textContent, size, color: '#000000', font, bold: /bold/i.test(cs.fontWeight) || +cs.fontWeight >= 600, italic: false, underline: false };
   objs(i).push(cover, o); Editor.touch(); Editor.setTool('select'); Editor.refreshPage(pg);
   const [el] = Editor.find(o, i); Editor.select(el, o, i); Editor.drawBar(); Editor.edit(el);
 });
@@ -141,6 +163,51 @@ document.addEventListener('keydown', (e) => {
   else if (e.key.startsWith('Arrow')) { e.preventDefault(); const o = Editor.sel.o, st = e.shiftKey ? 10 : 1, k = e.key; if (o.t === 'line') { const dx = k === 'ArrowLeft' ? -st : k === 'ArrowRight' ? st : 0, dy = k === 'ArrowUp' ? -st : k === 'ArrowDown' ? st : 0; o.x1 += dx; o.x2 += dx; o.y1 += dy; o.y2 += dy; } else { o.x += k === 'ArrowLeft' ? -st : k === 'ArrowRight' ? st : 0; o.y += k === 'ArrowUp' ? -st : k === 'ArrowDown' ? st : 0; } const s = Editor.sel; Editor.refreshPage(pageEl(s.i)); Editor.select(...Editor.find(o, s.i)); Editor.touch(); }
   else if (e.key === 'Escape') Editor.deselect();
 });
+
+// ---------- geser dokumen dengan alat Tangan ----------
+(() => {
+  const root = $('#v-doc'); if (!root) return;
+  let pan = null;
+  root.addEventListener('pointerdown', (e) => {
+    if (Editor.tool !== 'hand' || e.button !== 0) return;
+    if (e.target.closest && e.target.closest('button,input,select,textarea')) return;
+    pan = { id: e.pointerId, sx: e.clientX, sy: e.clientY, sl: root.scrollLeft, st: root.scrollTop };
+    root.classList.add('grabbing');
+    try { root.setPointerCapture(e.pointerId); } catch (er) { /* abaikan */ }
+    e.preventDefault();
+  });
+  root.addEventListener('pointermove', (e) => {
+    if (!pan) return;
+    root.scrollLeft = pan.sl - (e.clientX - pan.sx);
+    root.scrollTop = pan.st - (e.clientY - pan.sy);
+  });
+  const end = () => { if (!pan) return; pan = null; root.classList.remove('grabbing'); };
+  root.addEventListener('pointerup', end);
+  root.addEventListener('pointercancel', end);
+})();
+
+// Render teks ber-font sistem ke PNG tajam (~288 DPI) agar tampil identik saat disimpan ke PDF
+Editor.rasterizeText = async (o) => {
+  const sc = 4, size = o.size || 12, lh = size * 1.2, lines = String(o.text || '').split('\n');
+  const fontStr = `${o.italic ? 'italic ' : ''}${o.bold ? '700 ' : '400 '}${size * sc}px ${Editor.fontCss(o.font)}`;
+  const mc = h('canvas', { width: 10, height: 10 }), mctx = mc.getContext('2d');
+  mctx.font = fontStr;
+  let maxW = 10;
+  const widths = lines.map((ln) => { const w = mctx.measureText(ln).width / sc; if (w > maxW) maxW = w; return w; });
+  const pad = Math.max(2, size * 0.15), wPt = Math.max(maxW, 4) + pad * 2, hPt = lines.length * lh + pad * 2;
+  const cv = h('canvas', { width: Math.ceil(wPt * sc), height: Math.ceil(hPt * sc) }), ctx = cv.getContext('2d');
+  ctx.font = fontStr; ctx.fillStyle = o.color || '#000000'; ctx.textBaseline = 'alphabetic';
+  lines.forEach((ln, i) => {
+    const y = (pad + size * 0.94 + i * lh) * sc;
+    ctx.fillText(ln, pad * sc, y);
+    if (o.underline && widths[i] > 0) {
+      ctx.strokeStyle = o.color || '#000000'; ctx.lineWidth = Math.max(1, size * 0.065 * sc);
+      ctx.beginPath(); ctx.moveTo(pad * sc, y + size * 0.12 * sc); ctx.lineTo((pad + widths[i]) * sc, y + size * 0.12 * sc); ctx.stroke();
+    }
+  });
+  const data = await new Promise((res) => cv.toBlob((bl) => bl.arrayBuffer().then((ab) => res(new Uint8Array(ab))), 'image/png'));
+  return { t: 'img', x: o.x - pad, y: o.y - pad, w: wPt, h: hPt, mime: 'image/png', data };
+};
 
 // ---------- images & signatures ----------
 const dataUrlBytes = (u) => Uint8Array.from(atob(u.split(',')[1]), (c) => c.charCodeAt(0));

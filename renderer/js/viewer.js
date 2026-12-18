@@ -11,6 +11,7 @@ V.show = async (d, keepPage) => {
   V.io && V.io.disconnect(); V.tio && V.tio.disconnect();
   V.vp = [];
   for (let i = 1; i <= d.n; i++) { const p = await d.pdf.getPage(i), vp = p.getViewport({ scale: 1 }); V.vp.push([vp.width, vp.height]); }
+  if (typeof Settings !== 'undefined') { const dz = Settings.get().defaultZoom; if (dz === 'width' || dz === 'page') V.fit = dz; else if (+dz > 0) { V.fit = null; V.zoom = +dz / 100; } }
   if (V.fit) V.applyFit(true);
   const root = $('#v-doc');
   V.io = new IntersectionObserver((es) => es.forEach((e) => (e.isIntersecting ? V.render(e.target) : V.free(e.target))), { root, rootMargin: '1200px 0px' });
@@ -69,7 +70,7 @@ V.updateNav = () => {
   const pi = $('#tb-page'); if (pi && document.activeElement !== pi) pi.value = V.cur + 1;
   const pn = $('#tb-pages'); if (pn && V.doc) pn.textContent = '/ ' + V.doc.n;
   const z = $('#tb-zoom'); if (z) { const v = V.fit === 'width' ? 'lebar' : V.fit === 'page' ? 'halaman' : Math.round(V.zoom * 100) + '%'; if (![...z.options].some((o) => o.value === v)) z.append(new Option(v, v)); z.value = v; }
-  $('#st-info').textContent = V.doc ? `${V.doc.n} hal. · ${V.vp[V.cur] ? (V.vp[V.cur][0] * 25.4 / 72).toFixed(0) + '×' + (V.vp[V.cur][1] * 25.4 / 72).toFixed(0) + ' mm' : ''} · ${fmtSize(V.doc.bytes.length)}` : '';
+  $('#st-info').textContent = V.doc ? `${V.doc.n} hal. · ${V.vp[V.cur] ? (typeof Settings !== 'undefined' ? Settings.formatDims(V.vp[V.cur][0], V.vp[V.cur][1]) : (V.vp[V.cur][0] * 25.4 / 72).toFixed(0) + '×' + (V.vp[V.cur][1] * 25.4 / 72).toFixed(0) + ' mm') : ''} · ${fmtSize(V.doc.bytes.length)}` : '';
 };
 V.markCur = () => document.querySelectorAll('.th').forEach((t) => t.classList.toggle('cur', +t.dataset.i === V.cur));
 

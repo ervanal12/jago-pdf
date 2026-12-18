@@ -1,6 +1,80 @@
 ; Built with Clone Twist skill — dibuat oleh Ervan Alfian
-; Menu klik kanan Windows untuk PDF / JPG / PNG + "Kirim ke" (tanpa batas jumlah berkas).
-; Berkas yang dipilih beberapa sekaligus dikumpulkan oleh aplikasi (single-instance) lalu diproses bersamaan.
+; Syarat & Ketentuan (kotak centang Bahasa Indonesia), deteksi Update aplikasi,
+; menu klik kanan Windows untuk PDF / JPG / PNG + "Kirim ke", dan thumbnail Windows Explorer.
+
+!macro customHeader
+  !include "nsDialogs.nsh"
+  !define MUI_LICENSEPAGE_CHECKBOX
+  !define MUI_LICENSEPAGE_CHECKBOX_TEXT "Saya menyetujui Syarat dan Ketentuan di atas"
+  !define MUI_LICENSEPAGE_TEXT_TOP "Mohon baca Syarat dan Ketentuan penggunaan Jago PDF berikut ini sebelum melanjutkan."
+  !define MUI_LICENSEPAGE_TEXT_BOTTOM "Centang kotak di bawah ini jika Anda menyetujui Syarat dan Ketentuan untuk melanjutkan pemasangan."
+!macroend
+
+!ifndef BUILD_UNINSTALLER
+  Var KtUpdateDlg
+  Var KtRadioUpdate
+  Var KtRadioFresh
+  Var KtOldDir
+  Var KtOldVer
+
+  !macro customWelcomePage
+    Page custom KtUpdatePageCreate KtUpdatePageLeave
+
+    Function KtUpdatePageCreate
+      StrCpy $KtOldDir ""
+      StrCpy $KtOldVer ""
+      ReadRegStr $KtOldDir HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${UNINSTALL_APP_KEY}" "InstallLocation"
+      ${If} $KtOldDir != ""
+        ReadRegStr $KtOldVer HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${UNINSTALL_APP_KEY}" "DisplayVersion"
+      ${Else}
+        ReadRegStr $KtOldDir HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\${UNINSTALL_APP_KEY}" "InstallLocation"
+        ${If} $KtOldDir != ""
+          ReadRegStr $KtOldVer HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\${UNINSTALL_APP_KEY}" "DisplayVersion"
+        ${EndIf}
+      ${EndIf}
+
+      ${If} $KtOldDir == ""
+        Abort ; Belum pernah terpasang -> langsung ke Syarat & Ketentuan dan pemasangan biasa
+      ${EndIf}
+
+      !insertmacro MUI_HEADER_TEXT "Pembaruan Jago PDF" "Aplikasi Jago PDF sudah terpasang di komputer ini."
+      nsDialogs::Create 1018
+      Pop $KtUpdateDlg
+      ${If} $KtUpdateDlg == error
+        Abort
+      ${EndIf}
+
+      ${If} $KtOldVer != ""
+        ${NSD_CreateLabel} 0 0 100% 28u "Jago PDF versi $KtOldVer terdeteksi sudah terpasang di komputer Anda. Pilih tindakan yang diinginkan sebelum melanjutkan ke Syarat dan Ketentuan:"
+      ${Else}
+        ${NSD_CreateLabel} 0 0 100% 28u "Jago PDF terdeteksi sudah terpasang di komputer Anda. Pilih tindakan yang diinginkan sebelum melanjutkan ke Syarat dan Ketentuan:"
+      ${EndIf}
+      Pop $0
+
+      ${NSD_CreateRadioButton} 0 36u 100% 14u "Perbarui (Update) aplikasi ke versi ${VERSION} (Disarankan)"
+      Pop $KtRadioUpdate
+      ${NSD_SetState} $KtRadioUpdate ${BST_CHECKED}
+      ${NSD_CreateLabel} 14u 51u 92% 20u "Memperbarui berkas aplikasi di folder pemasangan yang sudah ada tanpa menghapus pengaturan Anda."
+      Pop $0
+
+      ${NSD_CreateRadioButton} 0 78u 100% 14u "Pasang baru / pilih ulang folder pemasangan"
+      Pop $KtRadioFresh
+      ${NSD_CreateLabel} 14u 93u 92% 20u "Melanjutkan alur pemasangan biasa dan memilih lokasi folder pemasangan sendiri."
+      Pop $0
+
+      nsDialogs::Show
+    FunctionEnd
+
+    Function KtUpdatePageLeave
+      ${NSD_GetState} $KtRadioUpdate $0
+      ${If} $0 == ${BST_CHECKED}
+      ${AndIf} $KtOldDir != ""
+        StrCpy $INSTDIR "$KtOldDir"
+      ${EndIf}
+    FunctionEnd
+  !macroend
+!endif
+
 !macro KtVerb EXT KEY LABEL CMD
   WriteRegStr SHCTX "Software\Classes\SystemFileAssociations\${EXT}\shell\JagoPDF\shell\${KEY}" "MUIVerb" "${LABEL}"
   WriteRegStr SHCTX "Software\Classes\SystemFileAssociations\${EXT}\shell\JagoPDF\shell\${KEY}\command" "" '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" --cmd=${CMD} "%1"'

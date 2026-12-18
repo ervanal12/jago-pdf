@@ -10,14 +10,14 @@ const MENUS = [
   ['Tutup dokumen', 'Ctrl+W', () => Docs.cur && Docs.close(Docs.cur)]]],
   ['Edit', [['Urungkan', 'Ctrl+Z', () => Docs.undo()], ['Ulangi', 'Ctrl+Y', () => Docs.redo()], '-', ['Cari teks…', 'Ctrl+F', () => $('#tb-find') && $('#tb-find').focus()], '-',
   ['Alat: Teks', '', () => Shell.edit('text')], ['Alat: Edit teks asli', '', () => Shell.edit('edit')], ['Alat: Tutup putih', '', () => Shell.edit('white')], ['Alat: Kotak / Sorot / Garis', '', () => Shell.edit('rect')], ['Alat: Sisipkan gambar', '', () => Shell.edit('img')], ['Alat: Tanda tangan', '', () => Shell.edit('sig')]]],
-  ['Tampilan', [['Perbesar', 'Ctrl++', () => V.setZoom(V.zoom * 1.15)], ['Perkecil', 'Ctrl+-', () => V.setZoom(V.zoom / 1.15)], ['Lebar halaman', '', () => V.setZoom(0, 'width')], ['Satu halaman penuh', '', () => V.setZoom(0, 'page')], ['100%', 'Ctrl+0', () => V.setZoom(1)], '-', ['Tampilkan/sembunyikan panel halaman', 'F4', () => { $('#side').hidden = !$('#side').hidden; }], '-', ['Tema tampilan…', '', () => Theme.open()]]],
+  ['Tampilan', [['Perbesar', 'Ctrl++', () => V.setZoom(V.zoom * 1.15)], ['Perkecil', 'Ctrl+-', () => V.setZoom(V.zoom / 1.15)], ['Lebar halaman', '', () => V.setZoom(0, 'width')], ['Satu halaman penuh', '', () => V.setZoom(0, 'page')], ['100%', 'Ctrl+0', () => V.setZoom(1)], '-', ['Tampilkan/sembunyikan panel halaman', 'F4', () => { $('#side').dataset.userToggled = '1'; $('#side').dataset.off = $('#side').hidden ? '' : '1'; $('#side').hidden = !$('#side').hidden; }], '-', ['Tema tampilan…', '', () => Theme.open()]]],
   ['Dokumen', [['Sisipkan halaman…', '', tool('insert')], ['Hapus halaman…', '', tool('delete')], ['Putar halaman…', '', tool('rotate')], ['Ekstrak halaman…', '', () => Tools.extract()], ['Gandakan halaman…', '', tool('duplicate')], ['Crop Pages (Pangkas halaman)…', '', () => CropPages.open()], '-', ['Info dokumen…', '', () => Tools.info()]]],
   ['Imposisi', [['Panel imposisi…', '', () => Tools.panel()], ['Urutan otomatis…', '', () => Tools.automation()], ['Ulangi aksi terakhir', 'Ctrl+R', () => Tools.replay()], ['Putar ulang preset…', '', () => Tools.presetPicker()], '-',
   ['Buat booklet…', '', tool('booklet')], ['N-up halaman…', '', tool('nup')], ['Step and repeat…', '', tool('step')], ['Gabung dua halaman…', '', tool('join')], ['Imposisi manual…', '', tool('manual')], '-',
   ['Acak halaman genap/ganjil…', '', tool('evenodd')], ['Acak halaman untuk imposisi…', '', tool('shuffle')], ['Balik urutan halaman', '', () => Tools.reverse()], ['Pangkas dan geser…', '', tool('trim')], ['Tentukan bleed…', '', tool('bleed')], ['Pasang crop & registration marks…', '', tool('marks')], ['Atur ukuran halaman…', '', tool('size')], ['Ubin halaman (tile)…', '', tool('tile')], '-',
-  ['Alat halaman: Cerminkan…', '', tool('mirror')], ['Alat halaman: Pangkas CropBox…', '', tool('crop')], ['Crop Pages (Pangkas halaman)…', '', () => CropPages.open()], '-', ['Info atau ubah…', '', () => Tools.info()], ['Sisipkan halaman…', '', tool('insert')], ['Buat dokumen contoh…', '', () => Tools.sample()], '-',
+  ['Alat halaman: Cerminkan…', '', tool('mirror')], ['Crop Pages (Pangkas halaman)…', '', () => CropPages.open()], '-', ['Info atau ubah…', '', () => Tools.info()], ['Sisipkan halaman…', '', tool('insert')], ['Buat dokumen contoh…', '', () => Tools.sample()], '-',
   ['Tempel teks dan nomor…', '', tool('stamp')], ['Tempel masking tape…', '', tool('tape')], ['Lepas teks dan nomor', '', () => Tools.peel('text')], ['Lepas masking tape', '', () => Tools.peel('tape')], ['Lepas registration marks', '', () => Tools.peel('marks')]]],
-  ['Alat', [['Kalkulator cetak', 'Ctrl+K lalu "kalkulator"', () => Shell.show('calc')], ['Beranda (penjelajah berkas)', '', () => Shell.show('home')]]],
+  ['Alat', [['Kalkulator cetak', 'Ctrl+K lalu "kalkulator"', () => Shell.show('calc')], ['Beranda (penjelajah berkas)', '', () => Shell.show('home')], '-', ['Pengaturan…', 'Ctrl+,', () => Settings.open()]]],
   ['Bantuan', [['Pintasan papan ketik', '', () => Shell.help()], ['Tentang Jago PDF', '', () => Shell.about()]]],
 ];
 Shell.edit = (t) => { if (!Docs.cur) return toast('Buka dokumen PDF dulu.', true); Shell.show('doc'); Editor.setTool(t); };
@@ -48,10 +48,10 @@ Shell.toolbar = () => {
     const find = h('input', { type: 'text', id: 'tb-find', placeholder: 'Cari teks…', style: { width: '150px' }, onkeydown: (e) => { if (e.key === 'Enter') V.findText(e.target.value, e.shiftKey ? -1 : 1); } });
     bar.append(b('◀', 'Halaman sebelumnya', () => V.goto(Math.max(0, V.cur - 1))), h('input', { id: 'tb-page', class: 'tb-page', type: 'number', min: 1, max: d.n, value: V.cur + 1, onchange: (e) => V.goto(Math.min(d.n, Math.max(1, +e.target.value || 1)) - 1) }), h('span', { id: 'tb-pages' }, '/ ' + d.n), b('▶', 'Halaman berikutnya', () => V.goto(Math.min(d.n - 1, V.cur + 1))), h('span', { class: 'sep' }),
       b('−', 'Perkecil', () => V.setZoom(V.zoom / 1.15)), zs, b('+', 'Perbesar', () => V.setZoom(V.zoom * 1.15)), h('span', { class: 'sep' }), find, b('⌕', 'Cari berikutnya', () => V.findText($('#tb-find').value, 1)), h('span', { class: 'sep' }),
-      b('📖 Booklet', 'Buat booklet', () => Tools.run('booklet')), b('▦ N-up', 'N-up', () => Tools.run('nup')), b('⚙ Imposisi', 'Panel imposisi', () => Tools.panel()), b('🗜 Kompres', 'Kompres PDF', () => Files.compressDialog([], true)), b('⎙ Cetak', 'Cetak (Ctrl+P)', () => Print.open()));
+      b('⇆ Cerminkan', 'Cerminkan halaman', () => Tools.run('mirror')), b('✂ Crop Pages', 'Crop Pages (Pangkas halaman)', () => CropPages.open()), b('⚙ Imposisi', 'Panel imposisi', () => Tools.panel()), b('🗜 Kompres', 'Kompres PDF', () => Files.compressDialog([], true)), b('⎙ Cetak', 'Cetak (Ctrl+P)', () => Print.open()));
     V.updateNav();
   }
-  bar.append(b('🖨 Kalkulator', 'Kalkulator cetak', () => Shell.show('calc')));
+  bar.append(b('⚙ Pengaturan', 'Pengaturan (Ctrl+,)', () => Settings.open()));
   const sh = $('#side-head'); if (sh) { clear(sh); if (doc) sh.append(...[['↺', 'Putar kiri', () => pageRot(270)], ['↻', 'Putar kanan', () => pageRot(90)], ['⧉', 'Gandakan', () => Docs.apply('Gandakan', (x) => KT.pageTool(x, { action: 'duplicate', pages: rangeOf(V.selPages()), count: 1 }))], ['🗑', 'Hapus', () => Docs.apply('Hapus halaman', (x) => KT.pageTool(x, { action: 'delete', pages: rangeOf(V.selPages()) }))]].map(([l, t, fn]) => h('button', { class: 'ghost', title: t, onclick: guard(fn) }, l))); }
 };
 const pageRot = (deg) => Docs.apply('Putar halaman', (x) => KT.pageTool(x, { action: 'rotate', pages: rangeOf(V.selPages()), deg }));
@@ -111,13 +111,9 @@ Shell.handle = async (req) => {
   if (imgs.length) Files.mergeDialog(imgs, 'convert');
 };
 document.addEventListener('keydown', (e) => {
+  if (typeof Settings !== 'undefined' && Settings.handleKey(e)) return;
   const c = e.ctrlKey || e.metaKey, k = e.key.toLowerCase(), typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) || document.activeElement.isContentEditable;
-  if (c && k === 'k') { e.preventDefault(); Shell.palette(); } else if (c && k === 'o') { e.preventDefault(); guard(Shell.openDialog)(); }
-  else if (c && k === 's') { e.preventDefault(); guard(() => Docs.save(Docs.cur, e.shiftKey))(); } else if (c && k === 'w') { e.preventDefault(); Docs.cur && Docs.close(Docs.cur); }
-  else if (c && k === 'p') { e.preventDefault(); guard(() => Print.open())(); }
-  else if (c && k === 'z' && !typing) { e.preventDefault(); guard(() => Docs.undo())(); } else if (c && k === 'y' && !typing) { e.preventDefault(); guard(() => Docs.redo())(); }
-  else if (c && k === 'r') { e.preventDefault(); Tools.replay(); } else if (c && k === 'f' && Shell.view === 'doc') { e.preventDefault(); $('#tb-find') && $('#tb-find').focus(); }
-  else if (c && (k === '=' || k === '+')) { e.preventDefault(); V.setZoom(V.zoom * 1.15); } else if (c && k === '-') { e.preventDefault(); V.setZoom(V.zoom / 1.15); } else if (c && k === '0') { e.preventDefault(); V.setZoom(1); }
+  if (c && (k === '=' || k === '+')) { e.preventDefault(); V.setZoom(V.zoom * 1.15); } else if (c && k === '-') { e.preventDefault(); V.setZoom(V.zoom / 1.15); } else if (c && k === '0') { e.preventDefault(); V.setZoom(1); }
   else if (e.key === 'F4') { const s = $('#side'); s.dataset.off = s.dataset.off === '1' ? '0' : '1'; Shell.updateChrome(); }
   else if (!typing && Shell.view === 'doc' && !Editor.sel) { if (e.key === 'PageDown') V.goto(Math.min(Docs.cur.n - 1, V.cur + 1)); else if (e.key === 'PageUp') V.goto(Math.max(0, V.cur - 1)); }
 });
@@ -127,10 +123,17 @@ window.addEventListener('error', (e) => console.error(e.error || e.message));
 window.addEventListener('unhandledrejection', (e) => { console.error(e.reason); toast(String((e.reason && e.reason.message) || e.reason), true); });
 
 document.addEventListener('DOMContentLoaded', async () => {
-  Theme.init(); Shell.buildMenus(); $('#btn-palette').addEventListener('click', Shell.palette);
+  const sp = (p, t) => kt.splashProgress && kt.splashProgress(p, t).catch(() => { });
+  sp(35, 'Memuat tema dan pengaturan…');
+  Theme.init(); Settings.apply();
+  sp(55, 'Menyiapkan menu dan Beranda…');
+  Shell.buildMenus(); $('#btn-palette').addEventListener('click', Shell.palette);
   Shell.show('home'); Home.init();
+  sp(78, 'Menyiapkan cadangan otomatis…');
   kt.onLaunch((r) => guard(() => Shell.handle(r))());
   CloseGuard.init(); Autosave.start();
   for (const r of await kt.ready()) await guard(() => Shell.handle(r))();
-  guard(() => Autosave.checkRecovery())();
+  sp(92, 'Memeriksa pemulihan dokumen…');
+  await guard(() => Autosave.checkRecovery())();
+  sp(100, 'Siap!');
 });

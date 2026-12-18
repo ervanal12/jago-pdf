@@ -79,7 +79,7 @@ const TOOLDEFS = {
   delete: { title: 'Hapus halaman', fields: [{ ...PAGES, v: '' }], fn: (b, v) => KT.pageTool(b, { action: 'delete', ...v }) },
   duplicate: { title: 'Gandakan halaman', fields: [{ ...PAGES, v: '1' }, { k: 'count', label: 'Tambahan salinan', type: 'number', v: 1, min: 1 }], fn: (b, v) => KT.pageTool(b, { action: 'duplicate', ...v }) },
   mirror: { title: 'Cerminkan halaman', fields: [{ ...PAGES }, { k: 'axis', label: 'Sumbu', type: 'select', v: 'h', opts: [['h', 'Kiri↔kanan'], ['v', 'Atas↔bawah']] }], fn: (b, v) => KT.pageTool(b, { action: 'mirror', ...v }) },
-  crop: { title: 'Pangkas halaman (CropBox)', hint: 'Memangkas tampilan tanpa mengubah isi (tetap vektor).', fields: [{ k: 'left', label: 'Kiri', type: 'number', v: 0, unit: 'mm' }, { k: 'right', label: 'Kanan', type: 'number', v: 0, unit: 'mm' }, { k: 'top', label: 'Atas', type: 'number', v: 0, unit: 'mm' }, { k: 'bottom', label: 'Bawah', type: 'number', v: 0, unit: 'mm' }, { ...PAGES }], fn: (b, v) => KT.pageTool(b, { action: 'crop', ...v }) },
+  crop: { title: 'Crop Pages (Pangkas halaman)', hint: 'Memangkas halaman (Margin, Bebas, Perspektif) dan ubah ukuran halaman.', cropPages: true, fields: [], fn: (b, v) => KT.pageTool(b, { action: 'crop', ...v }) },
   insert: { title: 'Sisipkan halaman', hint: 'Sisipkan halaman kosong, atau halaman dari PDF lain (pilih berkas).',
     fields: [{ k: 'where', label: 'Posisi', type: 'select', v: 'after', opts: [['start', 'Di awal'], ['before', 'Sebelum halaman N'], ['after', 'Setelah halaman N'], ['every', 'Setiap N halaman'], ['end', 'Di akhir']] }, { k: 'at', label: 'N', type: 'number', v: 1, min: 1, show: (v) => ['before', 'after', 'every'].includes(v.where) },
       { k: 'count', label: 'Jumlah halaman kosong', type: 'number', v: 1, min: 1 }, { k: 'size', label: 'Ukuran halaman kosong', type: 'paper', v: 'same', extra: [['same', 'Sama dengan halaman sebelahnya']] }, { k: 'from', label: 'Atau dari PDF', type: 'file', help: 'jika dipilih, halaman kosong diabaikan' }], fn: async (b, v) => KT.insertPages(b, { ...v, from: v.from ? await kt.read(v.from) : null }) },
@@ -97,6 +97,7 @@ const Tools = {
   run(id) {
     const d = TOOLDEFS[id]; if (!d) return;
     if (d.wizard) return Wizard.open(id);
+    if (d.cropPages) return CropPages.open();
     if (!Docs.cur) return toast('Buka dokumen PDF dulu.', true);
     const n = Docs.cur.n;
     const fields = d.fields.map((f) => (f.k === 'pages' && f.v === '' ? { ...f, v: String(V.cur + 1) } : f));

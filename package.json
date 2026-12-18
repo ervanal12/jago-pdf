@@ -32,6 +32,7 @@
     "files": [
       "main.js",
       "preload.js",
+      "splash-preload.js",
       "renderer/**",
       "lib/**",
       "build/icon.png",
@@ -72,6 +73,7 @@
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,
       "include": "build/installer.nsh",
+      "license": "build/LICENSE-ID.txt",
       "language": "1057",
       "createDesktopShortcut": true,
       "artifactName": "Jago-PDF-Setup-${version}.${ext}"

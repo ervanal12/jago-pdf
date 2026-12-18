@@ -19,7 +19,15 @@ const Docs = {
   // apply edit overlays into the bytes (so any later operation sees them)
   async flush(d = Docs.cur) {
     if (!d || !Object.values(d.ovl).some((a) => a.length)) return;
-    const by = {}; for (const [k, v] of Object.entries(d.ovl)) if (v.length) by[k] = v;
+    const by = {};
+    for (const [k, v] of Object.entries(d.ovl)) {
+      if (!v.length) continue;
+      by[k] = [];
+      for (const o of v) {
+        if (o.t === 'text' && o.font && !FONT_CSS[o.font] && typeof Editor !== 'undefined' && Editor.rasterizeText) by[k].push(await Editor.rasterizeText(o));
+        else by[k].push(o);
+      }
+    }
     d.ovl = {}; await Docs.commit(d, await KT.burn(d.bytes, by), 'Edit');
   },
   async commit(d, bytes, label) {

@@ -8,7 +8,52 @@ const crypto = require('crypto');
 
 const OK_EXT = new Set(['.pdf', '.jpg', '.jpeg', '.png', '.webp', '.bmp', '.gif']);
 const WRITE_EXT = new Set(['.pdf', '.png', '.jpg', '.csv', '.html']);
-let win = null, pending = null, timer = null, rendererReady = false, queue = [], allowClose = false, closeTimer = null;
+let win = null, splash = null, splashPct = 0, splashText = 'Memulai…', splashReady = false, splashShownAt = 0, splashDone = false, splashTimer = null, splashFallback = null, mainReady = false;
+let pending = null, timer = null, rendererReady = false, queue = [], allowClose = false, closeTimer = null;
+
+function pushSplash() {
+  if (!splash || splash.isDestroyed() || !splashReady) return;
+  splash.webContents.executeJavaScript(`window.jagoSplash && window.jagoSplash.setProgress(${splashPct}, ${JSON.stringify(splashText)})`).catch(() => {});
+}
+function finishSplash() {
+  if (splashDone) return;
+  splashDone = true;
+  if (splashTimer) { clearTimeout(splashTimer); splashTimer = null; }
+  if (splashFallback) { clearTimeout(splashFallback); splashFallback = null; }
+  if (win && !win.isDestroyed()) { win.show(); win.focus(); }
+  if (splash && !splash.isDestroyed()) splash.close();
+  splash = null;
+}
+function setSplashProgress(pct, text) {
+  if (splashDone) return;
+  const p = Math.max(splashPct, Math.min(100, Number(pct) || 0));
+  if (text) splashText = String(text);
+  if (p >= 100) {
+    splashPct = Math.max(splashPct, 99);
+    if (!mainReady) { pushSplash(); return; }
+    const wait = Math.max(0, 1200 - (splashShownAt ? Date.now() - splashShownAt : 0));
+    if (splashTimer) clearTimeout(splashTimer);
+    splashTimer = setTimeout(() => {
+      splashPct = 100;
+      pushSplash();
+    }, wait);
+    return;
+  }
+  splashPct = p;
+  pushSplash();
+}
+function createSplash() {
+  splashPct = 0; splashText = 'Memulai…'; splashReady = false; splashShownAt = Date.now(); splashDone = false; mainReady = false;
+  splash = new BrowserWindow({
+    width: 640, height: 400, frame: false, center: true, skipTaskbar: true, resizable: false, backgroundColor: '#ffffff', show: false,
+    webPreferences: { preload: path.join(__dirname, 'splash-preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
+  });
+  splash.once('ready-to-show', () => { splashShownAt = Date.now(); if (splash && !splash.isDestroyed()) splash.show(); });
+  splash.webContents.once('did-finish-load', () => { splashReady = true; pushSplash(); });
+  splash.loadFile(path.join(__dirname, 'renderer', 'assets', 'splash', 'splash.html'), { query: { manual: '1' } });
+  splash.on('closed', () => { splash = null; });
+  splashFallback = setTimeout(() => finishSplash(), 12000);
+}
 
 // "--cmd=merge file1 file2" style requests; several launches within 700 ms are batched
 // (Windows starts one process per selected file from the context menu).
@@ -35,9 +80,11 @@ function createWindow() {
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false },
   });
   Menu.setApplicationMenu(null);
-  win.once('ready-to-show', () => win.show());
+  win.once('ready-to-show', () => { mainReady = true; if (splashPct >= 99) setSplashProgress(100, splashText); });
+  win.webContents.once('dom-ready', () => setSplashProgress(25, 'Memuat mesin PDF…'));
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (e) => e.preventDefault());
+  setSplashProgress(10, 'Menyiapkan jendela utama…');
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   // tombol X: tanyakan dulu ke renderer (daftar dokumen terbuka). Bila renderer macet/crash, jendela tetap bisa ditutup (paksa setelah 3 dtk).
   allowClose = false;
@@ -54,9 +101,10 @@ if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on('second-instance', (_e, argv) => dispatch(parseArgs(argv)));
   app.whenReady().then(() => {
+    createSplash();
     createWindow();
     dispatch(parseArgs(process.argv));
-    app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) createWindow(); });
+    app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) { createSplash(); createWindow(); } });
   });
   app.on('window-all-closed', () => app.quit());
 }
@@ -64,6 +112,8 @@ app.on('open-file', (e, p) => { e.preventDefault(); dispatch({ cmd: 'open', file
 
 const okRead = (p) => typeof p === 'string' && path.isAbsolute(p) && OK_EXT.has(path.extname(p).toLowerCase());
 ipcMain.handle('ready', () => { rendererReady = true; const q = queue; queue = []; return q; });
+ipcMain.handle('splash-progress', (_e, pct, text) => setSplashProgress(pct, text));
+ipcMain.on('splash-done', () => finishSplash());
 ipcMain.handle('open-dialog', async (_e, o = {}) => {
   const r = await dialog.showOpenDialog(win, { properties: o.dir ? ['openDirectory'] : ['openFile', ...(o.multi ? ['multiSelections'] : [])], filters: o.dir ? [] : o.filters || [{ name: 'PDF dan gambar', extensions: ['pdf', 'jpg', 'jpeg', 'png', 'webp', 'bmp', 'gif'] }] });
   return r.canceled ? [] : r.filePaths;
@@ -109,6 +159,29 @@ ipcMain.handle('print-html', async (_e, html) => { // receipt printing in a hidd
 const PRINT_TMP = path.join(os.tmpdir(), 'jago-pdf-print');
 const inTmp = (p) => typeof p === 'string' && path.resolve(p).startsWith(PRINT_TMP + path.sep);
 ipcMain.handle('printers', async () => (win ? (await win.webContents.getPrintersAsync()).map((p) => ({ name: p.name, displayName: p.displayName || p.name, isDefault: !!p.isDefault })) : []));
+let _sysFonts = null;
+ipcMain.handle('fonts', async () => {
+  if (_sysFonts) return _sysFonts;
+  const { execFile } = require('child_process'), run = (cmd, args) => new Promise((res) => execFile(cmd, args, { maxBuffer: 4 * 1024 * 1024, timeout: 6000 }, (_e, so) => res(String(so || ''))));
+  const set = new Set();
+  if (process.platform === 'win32') {
+    const keys = ['HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Fonts', 'HKCU\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Fonts'];
+    const suffix = /\s+(?:Bold|Italic|Oblique|Regular|Medium|Light|Thin|Black|Heavy|Semibold|SemiBold|Demibold|DemiBold|Extrabold|ExtraBold|Extralight|ExtraLight|Ultralight|UltraLight|Condensed|Narrow|Expanded|Extended|Book|Roman|Display|Text|UI|Pro|Std|MT|MS|W\d+|Variable)\b.*$/i;
+    for (const k of keys) {
+      const out = await run('reg', ['query', k]);
+      for (const line of out.split(/\r?\n/)) {
+        const m = /^\s+(.+?)\s+REG_SZ\s+/i.exec(line); if (!m) continue;
+        let name = m[1].replace(/\s*\([^)]*\)\s*/g, '').replace(/\s*&\s*.*$/, '').replace(suffix, '').trim();
+        if (name && name.length >= 2 && !/^[.@]/.test(name)) set.add(name);
+      }
+    }
+  } else {
+    const out = await run('fc-list', [':', 'family']);
+    for (const line of out.split(/\r?\n/)) for (const p of line.split(',')) { const n = p.trim(); if (n && n.length >= 2) set.add(n); }
+  }
+  _sysFonts = [...set].sort((a, b) => a.localeCompare(b));
+  return _sysFonts;
+});
 ipcMain.handle('temp-write', async (_e, data) => {
   await fs.promises.mkdir(PRINT_TMP, { recursive: true });
   const f = path.join(PRINT_TMP, crypto.randomUUID() + '.jpg'); await fs.promises.writeFile(f, Buffer.from(data)); return f;
