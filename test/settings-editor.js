@@ -40,9 +40,11 @@ app.whenReady().then(async () => {
   await run(`const b=await KT.sample({count:2,size:'A4'}); await Docs.open(b,'uji-ui.pdf'); Shell.show('doc')`);
   await sleep(1000);
 
-  // 1. Toolbar atas: Cerminkan, Crop Pages, Pengaturan (bukan Booklet, N-up, Kalkulator)
+  // 1. Toolbar atas: Cerminkan & Crop Pages (tanpa Booklet, N-up, Kalkulator, Pengaturan); Pengaturan di menu atas sebelah Bantuan
   const tbText = await run(`return $('#toolbar').innerText`);
-  expect('toolbar memuat Cerminkan, Crop Pages, dan Pengaturan', /Cerminkan/.test(tbText) && /Crop Pages/.test(tbText) && /Pengaturan/.test(tbText) && !/Booklet/.test(tbText) && !/N-up/.test(tbText) && !/Kalkulator/.test(tbText), tbText.replace(/\s+/g, ' '));
+  expect('toolbar memuat Cerminkan & Crop Pages tanpa Pengaturan', /Cerminkan/.test(tbText) && /Crop Pages/.test(tbText) && !/Pengaturan/.test(tbText) && !/Booklet/.test(tbText) && !/N-up/.test(tbText) && !/Kalkulator/.test(tbText), tbText.replace(/\s+/g, ' '));
+  const menuNames = await run(`return JSON.stringify([...document.querySelectorAll('#menus > .menu > button')].map(b=>b.textContent.trim()))`);
+  expect('menu Pengaturan ada di jajaran atas sebelah kanan Bantuan', /"Bantuan","Pengaturan"\]$/.test(menuNames), menuNames);
   const hasOldCrop = await run(`return Shell.cmds.some(c=>/Pangkas CropBox/.test(c.l))`);
   const hasNewCrop = await run(`return Shell.cmds.some(c=>/Imposisi: Crop Pages/.test(c.l))`);
   expect('menu Imposisi tidak lagi memuat Pangkas CropBox (hanya Crop Pages)', !hasOldCrop && hasNewCrop);
@@ -72,8 +74,8 @@ app.whenReady().then(async () => {
   const pd = JSON.parse(panned);
   expect('alat Tangan menggeser dokumen (scrollLeft & scrollTop berubah)', pd.cls && pd.after[0] > pd.before[0] && pd.after[1] > pd.before[1], panned);
 
-  // 4. Pengaturan: satuan ukuran halaman (mm -> cm -> in)
-  await run(`Settings.open('umum')`);
+  // 4. Pengaturan: buka lewat tombol menu atas "Pengaturan", ubah satuan ukuran halaman (mm -> cm)
+  await run(`const b=[...document.querySelectorAll('#menus > .menu > button')].find(x=>x.textContent.trim()==='Pengaturan'); if(b) b.click(); else Settings.open('umum');`);
   await sleep(300);
   await shot('s2-pengaturan-umum');
   await run(`const s=document.querySelector('.dlg [data-k="unit"]'); s.value='cm'; s.dispatchEvent(new Event('change',{bubbles:true}));`);

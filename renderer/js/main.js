@@ -17,7 +17,7 @@ const MENUS = [
   ['Acak halaman genap/ganjil…', '', tool('evenodd')], ['Acak halaman untuk imposisi…', '', tool('shuffle')], ['Balik urutan halaman', '', () => Tools.reverse()], ['Pangkas dan geser…', '', tool('trim')], ['Tentukan bleed…', '', tool('bleed')], ['Pasang crop & registration marks…', '', tool('marks')], ['Atur ukuran halaman…', '', tool('size')], ['Ubin halaman (tile)…', '', tool('tile')], '-',
   ['Alat halaman: Cerminkan…', '', tool('mirror')], ['Crop Pages (Pangkas halaman)…', '', () => CropPages.open()], '-', ['Info atau ubah…', '', () => Tools.info()], ['Sisipkan halaman…', '', tool('insert')], ['Buat dokumen contoh…', '', () => Tools.sample()], '-',
   ['Tempel teks dan nomor…', '', tool('stamp')], ['Tempel masking tape…', '', tool('tape')], ['Lepas teks dan nomor', '', () => Tools.peel('text')], ['Lepas masking tape', '', () => Tools.peel('tape')], ['Lepas registration marks', '', () => Tools.peel('marks')]]],
-  ['Alat', [['Kalkulator cetak', 'Ctrl+K lalu "kalkulator"', () => Shell.show('calc')], ['Beranda (penjelajah berkas)', '', () => Shell.show('home')], '-', ['Pengaturan…', 'Ctrl+,', () => Settings.open()]]],
+  ['Alat', [['Buat Sertifikat Massal…', '', () => Cert.open()], ['Kalkulator cetak', 'Ctrl+K lalu "kalkulator"', () => Shell.show('calc')], ['Beranda (penjelajah berkas)', '', () => Shell.show('home')], '-', ['Pengaturan…', 'Ctrl+,', () => Settings.open()]]],
   ['Bantuan', [['Pintasan papan ketik', '', () => Shell.help()], ['Tentang Jago PDF', '', () => Shell.about()]]],
 ];
 Shell.edit = (t) => { if (!Docs.cur) return toast('Buka dokumen PDF dulu.', true); Shell.show('doc'); Editor.setTool(t); };
@@ -51,7 +51,6 @@ Shell.toolbar = () => {
       b('⇆ Cerminkan', 'Cerminkan halaman', () => Tools.run('mirror')), b('✂ Crop Pages', 'Crop Pages (Pangkas halaman)', () => CropPages.open()), b('⚙ Imposisi', 'Panel imposisi', () => Tools.panel()), b('🗜 Kompres', 'Kompres PDF', () => Files.compressDialog([], true)), b('⎙ Cetak', 'Cetak (Ctrl+P)', () => Print.open()));
     V.updateNav();
   }
-  bar.append(b('⚙ Pengaturan', 'Pengaturan (Ctrl+,)', () => Settings.open()));
   const sh = $('#side-head'); if (sh) { clear(sh); if (doc) sh.append(...[['↺', 'Putar kiri', () => pageRot(270)], ['↻', 'Putar kanan', () => pageRot(90)], ['⧉', 'Gandakan', () => Docs.apply('Gandakan', (x) => KT.pageTool(x, { action: 'duplicate', pages: rangeOf(V.selPages()), count: 1 }))], ['🗑', 'Hapus', () => Docs.apply('Hapus halaman', (x) => KT.pageTool(x, { action: 'delete', pages: rangeOf(V.selPages()) }))]].map(([l, t, fn]) => h('button', { class: 'ghost', title: t, onclick: guard(fn) }, l))); }
 };
 const pageRot = (deg) => Docs.apply('Putar halaman', (x) => KT.pageTool(x, { action: 'rotate', pages: rangeOf(V.selPages()), deg }));
@@ -67,6 +66,7 @@ Shell.buildMenus = () => {
     btn.addEventListener('mouseenter', () => { if (document.querySelector('.menu.open') && !m.classList.contains('open')) btn.click(); });
     m.append(btn, drop); nav.append(m);
   });
+  nav.append(h('div', { class: 'menu' }, h('button', { title: 'Pengaturan (Ctrl+,)', onclick: () => { document.querySelectorAll('.drop').forEach((x) => { x.hidden = true; x.parentNode.classList.remove('open'); }); guard(() => Settings.open())(); } }, 'Pengaturan')));
   document.addEventListener('click', () => document.querySelectorAll('.drop').forEach((x) => { x.hidden = true; x.parentNode.classList.remove('open'); }));
 };
 Shell.palette = () => {

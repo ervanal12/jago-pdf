@@ -96,8 +96,11 @@ V.thumbs = () => {
   V.markCur(); V.markSel();
 };
 V.thumb = async (t) => {
-  const i = +t.dataset.i, cv = t.firstChild, page = await V.doc.pdf.getPage(i + 1), vp0 = page.getViewport({ scale: 1 }), s = cv.width / vp0.width;
-  try { await page.render({ canvasContext: cv.getContext('2d', { alpha: false }), viewport: page.getViewport({ scale: s }), background: '#fff' }).promise; } catch (e) { /* cancelled */ }
+  try {
+    if (!V.doc) return;
+    const i = +t.dataset.i, cv = t.firstChild, page = await V.doc.pdf.getPage(i + 1), vp0 = page.getViewport({ scale: 1 }), s = cv.width / vp0.width;
+    await page.render({ canvasContext: cv.getContext('2d', { alpha: false }), viewport: page.getViewport({ scale: s }), background: '#fff' }).promise;
+  } catch (e) { /* cancelled */ }
 };
 V.markSel = () => document.querySelectorAll('.th').forEach((t) => t.classList.toggle('sel', V.sel.has(+t.dataset.i)));
 V.selPages = () => (V.sel.size ? [...V.sel].sort((a, b) => a - b) : [V.cur]);
@@ -126,8 +129,19 @@ V.markHits = (el) => {
   const q = V.find && V.find.q; el.querySelectorAll('.textLayer span').forEach((s) => s.classList.toggle('hit', !!q && s.textContent.toLowerCase().includes(q)));
 };
 
+V.clear = () => {
+  V.io && V.io.disconnect(); V.tio && V.tio.disconnect();
+  [...pagesEl().children].forEach(V.free);
+  V.doc = null; V.rev = -1; V.vp = []; V.sel.clear(); V.cur = 0; V.find = null;
+  clear(pagesEl()); clear($('#thumbs'));
+};
+
 document.addEventListener('doc-change', async (e) => {
   const d = Docs.cur, det = (e && e.detail) || {};
+  if (!d) {
+    V.clear();
+    if (Shell.view === 'doc') return Shell.show('home');
+  }
   Shell.updateChrome();
   if (det.tabsOnly) return;
   if (d && Shell.view === 'doc' && (V.doc !== d || V.rev !== d.rev || det.reload)) await V.show(d, det.keepPage || (V.doc === d && det.reload));

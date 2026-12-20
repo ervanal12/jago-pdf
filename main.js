@@ -6,8 +6,8 @@ const fs = require('fs');
 const os = require('os');
 const crypto = require('crypto');
 
-const OK_EXT = new Set(['.pdf', '.jpg', '.jpeg', '.png', '.webp', '.bmp', '.gif']);
-const WRITE_EXT = new Set(['.pdf', '.png', '.jpg', '.csv', '.html']);
+const OK_EXT = new Set(['.pdf', '.jpg', '.jpeg', '.png', '.webp', '.bmp', '.gif', '.csv', '.xlsx']);
+const WRITE_EXT = new Set(['.pdf', '.png', '.jpg', '.csv', '.html', '.zip']);
 let win = null, splash = null, splashPct = 0, splashText = 'Memulai…', splashReady = false, splashShownAt = 0, splashDone = false, splashTimer = null, splashFallback = null, mainReady = false;
 let pending = null, timer = null, rendererReady = false, queue = [], allowClose = false, closeTimer = null;
 
