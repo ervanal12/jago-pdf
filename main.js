@@ -6,6 +6,11 @@ const fs = require('fs');
 const os = require('os');
 const crypto = require('crypto');
 
+if (process.argv.includes('--thumb-render')) {
+  require('./thumb-worker.js').runThumbWorker(process.argv);
+  return;
+}
+
 const OK_EXT = new Set(['.pdf', '.jpg', '.jpeg', '.png', '.webp', '.bmp', '.gif', '.csv', '.xlsx']);
 const WRITE_EXT = new Set(['.pdf', '.png', '.jpg', '.csv', '.html', '.zip']);
 let win = null, splash = null, splashPct = 0, splashText = 'Memulai…', splashReady = false, splashShownAt = 0, splashDone = false, splashTimer = null, splashFallback = null, mainReady = false;

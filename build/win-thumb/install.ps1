@@ -44,5 +44,7 @@ Set-ItemProperty -Path 'HKCU:\Software\Classes\id.jago.pdf' -Name 'TypeOverlay' 
 # Beri tahu Windows Explorer agar menyegarkan tampilan ikon & thumbnail
 Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public class ShNotify { [DllImport("shell32.dll")] public static extern void SHChangeNotify(int e, uint f, IntPtr a, IntPtr b); }'
 [ShNotify]::SHChangeNotify(0x08000000, 0x0000, [IntPtr]::Zero, [IntPtr]::Zero)
+$ie4 = Join-Path $env:WINDIR 'System32\ie4uinit.exe'
+if (Test-Path $ie4) { Start-Process -FilePath $ie4 -ArgumentList '-show' -WindowStyle Hidden -ErrorAction SilentlyContinue }
 Write-Host "Pratinjau thumbnail Jago PDF berhasil dipasang ($codeBase)."
 Write-Host "Buka folder berisi PDF di Windows Explorer (tampilan Ikon Besar / Ekstra Besar) untuk melihat hasilnya."

@@ -33,6 +33,8 @@
       "main.js",
       "preload.js",
       "splash-preload.js",
+      "thumb-worker.js",
+      "thumb-preload.js",
       "renderer/**",
       "lib/**",
       "build/icon.png",

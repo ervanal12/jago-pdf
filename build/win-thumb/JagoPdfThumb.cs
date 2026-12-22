@@ -1,6 +1,9 @@
 // Jago PDF - Windows Explorer PDF Thumbnail Provider (halaman 1 + logo kecil Jago PDF di kanan bawah).
-// Menggunakan Windows.Data.Pdf bawaan Windows 10/11 (tanpa dependency eksternal, kompatibel C# 5 / .NET 4.x).
+// Lapis 1 (cepat): Windows.Data.Pdf bawaan Windows 10/11 (dengan normalisasi header, password kosong, dan fallback RenderToStreamAsync).
+// Lapis 2 (cadangan otomatis): Jago PDF.exe --thumb-render (PDF.js) bila Windows.Data.Pdf gagal pada PDF tertentu.
+// Kompatibel C# 5 / .NET Framework 4.x (tanpa dependency eksternal).
 using System;
+using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
@@ -58,6 +61,31 @@ namespace JagoPdfThumb
         public float Y;
         public float Width;
         public float Height;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct BITMAPINFOHEADER
+    {
+        public uint biSize;
+        public int biWidth;
+        public int biHeight;
+        public ushort biPlanes;
+        public ushort biBitCount;
+        public uint biCompression;
+        public uint biSizeImage;
+        public int biXPelsPerMeter;
+        public int biYPelsPerMeter;
+        public uint biClrUsed;
+        public uint biClrImportant;
+    }
+
+    [ComImport, InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid("30D5A829-7FA4-4026-83BB-D75BAE4EA99E")]
+    internal interface IClosable
+    {
+        int GetIids(out uint iidCount, out IntPtr iids);
+        int GetRuntimeClassName(out IntPtr className);
+        int GetTrustLevel(out int trustLevel);
+        [PreserveSig] int Close();
     }
 
     [ComImport, InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid("00000036-0000-0000-C000-000000000046")]
@@ -138,12 +166,16 @@ namespace JagoPdfThumb
         public static readonly Guid IID_IStream = new Guid("0000000C-0000-0000-C000-000000000046");
         public static readonly Guid IID_IPdfDocumentStatics = new Guid("433A0B5F-C007-4788-90F2-08143D922599");
         public static readonly Guid IID_IAsyncInfo = new Guid("00000036-0000-0000-C000-000000000046");
+        public static readonly Guid IID_IClosable = new Guid("30D5A829-7FA4-4026-83BB-D75BAE4EA99E");
 
         [UnmanagedFunctionPointer(CallingConvention.StdCall)]
         public delegate int GetResultsPtrDelegate(IntPtr self, out IntPtr result);
 
         [DllImport("combase.dll", PreserveSig = true)]
         public static extern int RoInitialize(int initType);
+
+        [DllImport("combase.dll", PreserveSig = true)]
+        public static extern void RoUninitialize();
 
         [DllImport("combase.dll", PreserveSig = true)]
         public static extern int WindowsCreateString([MarshalAs(UnmanagedType.LPWStr)] string sourceString, uint length, out IntPtr hstring);
@@ -163,15 +195,75 @@ namespace JagoPdfThumb
         [DllImport("shcore.dll", PreserveSig = true)]
         public static extern int CreateStreamOverRandomAccessStream(IntPtr randomAccessStream, ref Guid riid, out IStream ppv);
 
+        [DllImport("shlwapi.dll", PreserveSig = true)]
+        public static extern IntPtr SHCreateMemStream(byte[] pInit, uint cbInit);
+
         [DllImport("ole32.dll", PreserveSig = true)]
         public static extern int CreateStreamOnHGlobal(IntPtr hGlobal, bool fDeleteOnRelease, out IStream ppstm);
 
+        [DllImport("kernel32.dll", SetLastError = true)]
+        public static extern IntPtr GlobalAlloc(uint uFlags, UIntPtr dwBytes);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        public static extern IntPtr GlobalLock(IntPtr hMem);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool GlobalUnlock(IntPtr hMem);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        public static extern IntPtr GlobalFree(IntPtr hMem);
+
+        [DllImport("gdi32.dll", SetLastError = true)]
+        public static extern IntPtr CreateDIBSection(IntPtr hdc, ref BITMAPINFOHEADER pbmi, uint iUsage, out IntPtr ppvBits, IntPtr hSection, uint dwOffset);
+
         public static IntPtr HString(string s)
         {
+            if (s == null) s = string.Empty;
             IntPtr h;
             int hr = WindowsCreateString(s, (uint)s.Length, out h);
             if (hr < 0) Marshal.ThrowExceptionForHR(hr);
             return h;
+        }
+
+        public static void TryClose(IntPtr objPtr)
+        {
+            if (objPtr == IntPtr.Zero) return;
+            IntPtr closablePtr = IntPtr.Zero;
+            Guid iid = IID_IClosable;
+            try
+            {
+                if (Marshal.QueryInterface(objPtr, ref iid, out closablePtr) == 0 && closablePtr != IntPtr.Zero)
+                {
+                    IClosable c = (IClosable)Marshal.GetObjectForIUnknown(closablePtr);
+                    c.Close();
+                }
+            }
+            catch { }
+            finally
+            {
+                if (closablePtr != IntPtr.Zero) Marshal.Release(closablePtr);
+            }
+        }
+
+        public static void TryCloseAsync(IntPtr asyncPtr)
+        {
+            if (asyncPtr == IntPtr.Zero) return;
+            IntPtr infoPtr = IntPtr.Zero;
+            Guid iid = IID_IAsyncInfo;
+            try
+            {
+                if (Marshal.QueryInterface(asyncPtr, ref iid, out infoPtr) == 0 && infoPtr != IntPtr.Zero)
+                {
+                    IAsyncInfo info = (IAsyncInfo)Marshal.GetObjectForIUnknown(infoPtr);
+                    info.Close();
+                }
+            }
+            catch { }
+            finally
+            {
+                if (infoPtr != IntPtr.Zero) Marshal.Release(infoPtr);
+            }
         }
 
         public static void WaitAsync(IntPtr asyncPtr, int timeoutMs)
@@ -194,6 +286,10 @@ namespace JagoPdfThumb
                 }
                 if (status != 1)
                 {
+                    if (status == 0)
+                    {
+                        try { info.Cancel(); } catch { }
+                    }
                     int errHr = 0;
                     info.get_ErrorCode(out errHr);
                     throw new InvalidOperationException("WinRT async gagal (status=" + status + ", hr=0x" + errHr.ToString("X8") + ")");
@@ -223,18 +319,27 @@ namespace JagoPdfThumb
     [ClassInterface(ClassInterfaceType.None)]
     public class PdfThumbnailProvider : IInitializeWithStream, IInitializeWithFile, IThumbnailProvider
     {
+        private static readonly SemaphoreSlim _winRtSem = new SemaphoreSlim(3, 3);
+        private static readonly SemaphoreSlim _fallbackSem = new SemaphoreSlim(1, 1);
+        private static readonly object _logLock = new object();
+        private static readonly object _badgeLock = new object();
+        private static byte[] _badgeBytes;
+
         private byte[] _pdfBytes;
+        private string _filePath;
 
         public int Initialize(IStream pstream, uint grfMode)
         {
             if (pstream == null) return unchecked((int)0x80070057);
             try
             {
+                _filePath = null;
                 _pdfBytes = ReadAllIStream(pstream);
                 return 0;
             }
-            catch
+            catch (Exception ex)
             {
+                LogError("Initialize(IStream)", ex);
                 return unchecked((int)0x80004005);
             }
         }
@@ -244,11 +349,13 @@ namespace JagoPdfThumb
             if (string.IsNullOrEmpty(pszFilePath) || !File.Exists(pszFilePath)) return unchecked((int)0x80070002);
             try
             {
+                _filePath = pszFilePath;
                 _pdfBytes = File.ReadAllBytes(pszFilePath);
                 return 0;
             }
-            catch
+            catch (Exception ex)
             {
+                LogError("Initialize(File)", ex);
                 return unchecked((int)0x80004005);
             }
         }
@@ -256,22 +363,24 @@ namespace JagoPdfThumb
         public int GetThumbnail(uint cx, out IntPtr phbmp, out WTS_ALPHATYPE pdwAlpha)
         {
             phbmp = IntPtr.Zero;
-            pdwAlpha = WTS_ALPHATYPE.WTSAT_ARGB;
+            pdwAlpha = WTS_ALPHATYPE.WTSAT_RGB;
             if (_pdfBytes == null || _pdfBytes.Length < 8) return unchecked((int)0x80004005);
             try
             {
                 int maxDim = (int)Math.Max(32, Math.Min(1024, cx));
                 using (Image badge = LoadEmbeddedBadge())
-                using (Bitmap bmp = RenderPdfBytes(_pdfBytes, maxDim, badge))
+                using (Bitmap bmp = RenderPdfWithFallback(_pdfBytes, _filePath, maxDim, badge))
                 {
                     if (bmp == null) return unchecked((int)0x80004005);
-                    phbmp = bmp.GetHbitmap(Color.FromArgb(0));
-                    pdwAlpha = WTS_ALPHATYPE.WTSAT_ARGB;
+                    phbmp = BitmapToDibSection(bmp);
+                    if (phbmp == IntPtr.Zero) return unchecked((int)0x80004005);
+                    pdwAlpha = WTS_ALPHATYPE.WTSAT_RGB;
                     return 0;
                 }
             }
-            catch
+            catch (Exception ex)
             {
+                LogError("GetThumbnail", ex);
                 return unchecked((int)0x80004005);
             }
         }
@@ -285,7 +394,7 @@ namespace JagoPdfThumb
             {
                 if (!string.IsNullOrEmpty(badgePath) && File.Exists(badgePath)) badge = Image.FromFile(badgePath);
                 else badge = LoadEmbeddedBadge();
-                using (Bitmap bmp = RenderPdfBytes(data, maxDim, badge))
+                using (Bitmap bmp = RenderPdfWithFallback(data, pdfPath, maxDim, badge))
                 {
                     if (bmp == null) throw new InvalidOperationException("Gagal merender halaman 1 PDF.");
                     bmp.Save(outPngPath, ImageFormat.Png);
@@ -297,8 +406,238 @@ namespace JagoPdfThumb
             }
         }
 
-        private static readonly object _badgeLock = new object();
-        private static byte[] _badgeBytes;
+        // Bersihkan byte sampah/BOM sebelum %PDF- dan opsional turunkan header %PDF-2.x ke %PDF-1.7 di memori (untuk WinRT).
+        public static byte[] NormalizePdfBytes(byte[] raw, bool downgradePdf2)
+        {
+            if (raw == null || raw.Length < 8) return raw;
+            int start = 0;
+            int limit = Math.Min(raw.Length - 5, 4096);
+            for (int i = 0; i <= limit; i++)
+            {
+                if (raw[i] == 0x25 && raw[i + 1] == 0x50 && raw[i + 2] == 0x44 && raw[i + 3] == 0x46 && raw[i + 4] == 0x2D)
+                {
+                    start = i;
+                    break;
+                }
+            }
+
+            bool needDowngrade = downgradePdf2 && (start + 7 < raw.Length) && raw[start + 5] == (byte)'2' && raw[start + 6] == (byte)'.';
+            if (start == 0 && !needDowngrade) return raw;
+
+            int len = raw.Length - start;
+            byte[] copy = new byte[len];
+            Buffer.BlockCopy(raw, start, copy, 0, len);
+            if (needDowngrade)
+            {
+                copy[5] = (byte)'1';
+                copy[6] = (byte)'.';
+                copy[7] = (byte)'7';
+            }
+            return copy;
+        }
+
+        private static Bitmap RenderPdfWithFallback(byte[] pdfBytes, string filePath, int maxDim, Image badge)
+        {
+            Exception firstErr = null;
+
+            // Lapis 1: Windows.Data.Pdf bawaan Windows (sangat cepat, ~10-40 ms)
+            try
+            {
+                byte[] normalized = NormalizePdfBytes(pdfBytes, true);
+                Bitmap bmp = RenderPdfBytesWinRt(normalized, maxDim, badge);
+                if (bmp != null) return bmp;
+            }
+            catch (Exception ex)
+            {
+                firstErr = ex;
+            }
+
+            // Lapis 2: Cadangan otomatis memakai Jago PDF.exe --thumb-render (mesin PDF.js)
+            try
+            {
+                Bitmap fb = RenderPdfViaAppFallback(pdfBytes, filePath, maxDim, badge);
+                if (fb != null) return fb;
+            }
+            catch (Exception ex2)
+            {
+                LogError("Fallback(PDF.js)", ex2);
+                if (firstErr != null) LogError("Primary(WinRT)", firstErr);
+                return null;
+            }
+
+            if (firstErr != null) LogError("Primary(WinRT)", firstErr);
+            return null;
+        }
+
+        private static string FindJagoPdfExe()
+        {
+            try
+            {
+                string envExe = Environment.GetEnvironmentVariable("JAGO_PDF_EXE");
+                if (!string.IsNullOrEmpty(envExe) && File.Exists(envExe)) return envExe;
+
+                Assembly asm = Assembly.GetExecutingAssembly();
+                string dllPath = asm.Location;
+                if (string.IsNullOrEmpty(dllPath) && !string.IsNullOrEmpty(asm.CodeBase))
+                {
+                    try { dllPath = new Uri(asm.CodeBase).LocalPath; } catch { }
+                }
+                if (string.IsNullOrEmpty(dllPath)) return null;
+                string dllDir = Path.GetDirectoryName(dllPath);
+                if (string.IsNullOrEmpty(dllDir)) return null;
+
+                string[] candidates = new string[]
+                {
+                    Path.GetFullPath(Path.Combine(dllDir, "..", "..", "Jago PDF.exe")),
+                    Path.GetFullPath(Path.Combine(dllDir, "..", "Jago PDF.exe")),
+                    Path.Combine(dllDir, "Jago PDF.exe")
+                };
+                for (int i = 0; i < candidates.Length; i++)
+                {
+                    if (File.Exists(candidates[i])) return candidates[i];
+                }
+            }
+            catch { }
+            return null;
+        }
+
+        private static Bitmap RenderPdfViaAppFallback(byte[] pdfBytes, string filePath, int maxDim, Image badge)
+        {
+            string exe = FindJagoPdfExe();
+            if (string.IsNullOrEmpty(exe)) return null;
+
+            if (!_fallbackSem.Wait(20000)) return null;
+            string tmpPdf = null;
+            string tmpPng = null;
+            try
+            {
+                string workDir = Path.Combine(Path.GetTempPath(), "jago-pdf-thumb");
+                Directory.CreateDirectory(workDir);
+                string token = Guid.NewGuid().ToString("N");
+                tmpPng = Path.Combine(workDir, token + ".png");
+
+                string inPdf = filePath;
+                if (string.IsNullOrEmpty(inPdf) || !File.Exists(inPdf))
+                {
+                    tmpPdf = Path.Combine(workDir, token + ".pdf");
+                    File.WriteAllBytes(tmpPdf, pdfBytes);
+                    inPdf = tmpPdf;
+                }
+
+                ProcessStartInfo psi = new ProcessStartInfo();
+                psi.FileName = exe;
+                psi.Arguments = "--thumb-render \"" + inPdf + "\" \"" + tmpPng + "\" " + maxDim;
+                psi.UseShellExecute = false;
+                psi.CreateNoWindow = true;
+                psi.WindowStyle = ProcessWindowStyle.Hidden;
+
+                using (Process proc = Process.Start(psi))
+                {
+                    if (proc == null) return null;
+                    if (!proc.WaitForExit(22000))
+                    {
+                        try { proc.Kill(); } catch { }
+                        return null;
+                    }
+                    if (proc.ExitCode != 0 || !File.Exists(tmpPng)) return null;
+                }
+
+                byte[] pngBytes = File.ReadAllBytes(tmpPng);
+                if (pngBytes == null || pngBytes.Length < 64) return null;
+
+                using (MemoryStream ms = new MemoryStream(pngBytes))
+                using (Image rendered = Image.FromStream(ms))
+                {
+                    int w = rendered.Width;
+                    int h = rendered.Height;
+                    if (w <= 0 || h <= 0) return null;
+                    double scale = Math.Min((double)maxDim / w, (double)maxDim / h);
+                    int dstW = Math.Max(1, (int)Math.Round(w * Math.Min(1.0, scale)));
+                    int dstH = Math.Max(1, (int)Math.Round(h * Math.Min(1.0, scale)));
+                    return ComposeThumbnail(rendered, dstW, dstH, badge);
+                }
+            }
+            finally
+            {
+                _fallbackSem.Release();
+                try { if (!string.IsNullOrEmpty(tmpPng) && File.Exists(tmpPng)) File.Delete(tmpPng); } catch { }
+                try { if (!string.IsNullOrEmpty(tmpPdf) && File.Exists(tmpPdf)) File.Delete(tmpPdf); } catch { }
+            }
+        }
+
+        private static Bitmap ComposeThumbnail(Image rendered, int dstW, int dstH, Image badge)
+        {
+            Bitmap result = new Bitmap(dstW, dstH, PixelFormat.Format32bppArgb);
+            using (Graphics g = Graphics.FromImage(result))
+            {
+                g.SmoothingMode = SmoothingMode.HighQuality;
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                g.Clear(Color.White);
+                g.DrawImage(rendered, 0, 0, dstW, dstH);
+
+                // Bingkai tipis halaman agar rapi di mode gelap maupun terang Windows Explorer
+                if (dstW >= 2 && dstH >= 2)
+                {
+                    using (Pen border = new Pen(Color.FromArgb(60, 0, 0, 0), 1f))
+                    {
+                        g.DrawRectangle(border, 0, 0, dstW - 1, dstH - 1);
+                    }
+                }
+
+                // Logo kecil Jago PDF di sudut kanan bawah (tetap proporsional walau rasio sangat tipis/lebar)
+                int minSide = Math.Min(dstW, dstH);
+                if (badge != null && minSide >= 14)
+                {
+                    int bSize = Math.Max(18, Math.Min(60, (int)Math.Round(minSide * 0.27)));
+                    if (bSize > minSide - 4) bSize = Math.Max(10, minSide - 4);
+                    int pad = Math.Max(2, Math.Min(Math.Max(4, bSize / 8), (minSide - bSize) / 2));
+                    int bx = dstW - bSize - pad;
+                    int by = dstH - bSize - pad;
+                    g.DrawImage(badge, bx, by, bSize, bSize);
+                }
+            }
+            return result;
+        }
+
+        private static IntPtr BitmapToDibSection(Bitmap bmp)
+        {
+            int w = bmp.Width;
+            int h = bmp.Height;
+            BITMAPINFOHEADER bmi = new BITMAPINFOHEADER();
+            bmi.biSize = 40;
+            bmi.biWidth = w;
+            bmi.biHeight = -h; // top-down DIB
+            bmi.biPlanes = 1;
+            bmi.biBitCount = 32;
+            bmi.biCompression = 0; // BI_RGB
+
+            IntPtr bitsPtr = IntPtr.Zero;
+            IntPtr hBmp = Native.CreateDIBSection(IntPtr.Zero, ref bmi, 0, out bitsPtr, IntPtr.Zero, 0);
+            if (hBmp == IntPtr.Zero || bitsPtr == IntPtr.Zero)
+            {
+                return bmp.GetHbitmap(Color.White);
+            }
+
+            BitmapData bd = bmp.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+            try
+            {
+                int rowBytes = w * 4;
+                byte[] row = new byte[rowBytes];
+                for (int y = 0; y < h; y++)
+                {
+                    IntPtr src = new IntPtr(bd.Scan0.ToInt64() + (long)y * bd.Stride);
+                    IntPtr dst = new IntPtr(bitsPtr.ToInt64() + (long)y * rowBytes);
+                    Marshal.Copy(src, row, 0, rowBytes);
+                    Marshal.Copy(row, 0, dst, rowBytes);
+                }
+            }
+            finally
+            {
+                bmp.UnlockBits(bd);
+            }
+            return hBmp;
+        }
 
         private static Image LoadEmbeddedBadge()
         {
@@ -340,7 +679,7 @@ namespace JagoPdfThumb
 
         private static byte[] ReadAllIStream(IStream stream)
         {
-            stream.Seek(0, 0, IntPtr.Zero);
+            try { stream.Seek(0, 0, IntPtr.Zero); } catch { }
             using (MemoryStream ms = new MemoryStream())
             {
                 byte[] buf = new byte[65536];
@@ -365,60 +704,222 @@ namespace JagoPdfThumb
 
         private static IStream BytesToIStream(byte[] data)
         {
-            IntPtr hMem = Marshal.AllocHGlobal(data.Length);
-            Marshal.Copy(data, 0, hMem, data.Length);
+            IntPtr pStm = Native.SHCreateMemStream(data, (uint)data.Length);
+            if (pStm != IntPtr.Zero)
+            {
+                try
+                {
+                    return (IStream)Marshal.GetObjectForIUnknown(pStm);
+                }
+                finally
+                {
+                    Marshal.Release(pStm);
+                }
+            }
+
+            // Cadangan memakai GMEM_MOVEABLE (0x0002) sesuai syarat resmi CreateStreamOnHGlobal
+            IntPtr hMem = Native.GlobalAlloc(0x0002, new UIntPtr((uint)data.Length));
+            if (hMem == IntPtr.Zero) throw new OutOfMemoryException("GlobalAlloc gagal");
+            IntPtr locked = Native.GlobalLock(hMem);
+            if (locked == IntPtr.Zero)
+            {
+                Native.GlobalFree(hMem);
+                throw new OutOfMemoryException("GlobalLock gagal");
+            }
+            try
+            {
+                Marshal.Copy(data, 0, locked, data.Length);
+            }
+            finally
+            {
+                Native.GlobalUnlock(hMem);
+            }
+
             IStream stm;
             int hr = Native.CreateStreamOnHGlobal(hMem, true, out stm);
             if (hr < 0)
             {
-                Marshal.FreeHGlobal(hMem);
+                Native.GlobalFree(hMem);
                 Marshal.ThrowExceptionForHR(hr);
             }
             return stm;
         }
 
-        private static Bitmap RenderPdfBytes(byte[] pdfBytes, int maxDim, Image badge)
+        private static Bitmap RenderPdfBytesWinRt(byte[] pdfBytes, int maxDim, Image badge)
         {
-            if (Thread.CurrentThread.GetApartmentState() == ApartmentState.MTA)
-                return RenderPdfBytesMta(pdfBytes, maxDim, badge);
-            Bitmap bmp = null;
-            Exception err = null;
-            Thread th = new Thread(delegate()
+            if (!_winRtSem.Wait(20000)) throw new TimeoutException("Antrean render WinRT sibuk.");
+            try
             {
-                try { bmp = RenderPdfBytesMta(pdfBytes, maxDim, badge); }
-                catch (Exception ex) { err = ex; }
-            });
-            th.IsBackground = true;
-            th.SetApartmentState(ApartmentState.MTA);
-            th.Start();
-            if (!th.Join(12000)) throw new TimeoutException("Render thumbnail PDF melebihi batas waktu.");
-            if (err != null) throw new InvalidOperationException(err.Message, err);
-            return bmp;
+                if (Thread.CurrentThread.GetApartmentState() == ApartmentState.MTA)
+                    return RenderPdfBytesMta(pdfBytes, maxDim, badge);
+
+                Bitmap bmp = null;
+                Exception err = null;
+                Thread th = new Thread(delegate()
+                {
+                    try { bmp = RenderPdfBytesMta(pdfBytes, maxDim, badge); }
+                    catch (Exception ex) { err = ex; }
+                });
+                th.IsBackground = true;
+                th.SetApartmentState(ApartmentState.MTA);
+                th.Start();
+                if (!th.Join(25000)) throw new TimeoutException("Render thumbnail PDF melebihi batas waktu.");
+                if (err != null) throw new InvalidOperationException(err.Message, err);
+                return bmp;
+            }
+            finally
+            {
+                _winRtSem.Release();
+            }
         }
 
-        private static Bitmap RenderPdfBytesMta(byte[] pdfBytes, int maxDim, Image badge)
+        private static IntPtr LoadPdfDocWithOptionalEmptyPassword(IPdfDocumentStatics statics, byte[] pdfBytes, out IStream outInCom, out IntPtr outInRas)
         {
-            Native.RoInitialize(1);
+            outInCom = null;
+            outInRas = IntPtr.Zero;
 
-            IStream inComStream = null;
-            IntPtr inRas = IntPtr.Zero;
-            IntPtr factoryPtr = IntPtr.Zero;
-            IntPtr loadOp = IntPtr.Zero;
-            IntPtr docPtr = IntPtr.Zero;
-            IntPtr pagePtr = IntPtr.Zero;
+            // Percobaan 1: LoadFromStreamAsync standar
+            IStream stm1 = null;
+            IntPtr ras1 = IntPtr.Zero;
+            IntPtr op1 = IntPtr.Zero;
+            try
+            {
+                stm1 = BytesToIStream(pdfBytes);
+                Guid rasIid = Native.IID_IRandomAccessStream;
+                int hr = Native.CreateRandomAccessStreamOverStream(stm1, 0, ref rasIid, out ras1);
+                if (hr < 0) Marshal.ThrowExceptionForHR(hr);
+
+                hr = statics.LoadFromStreamAsync(ras1, out op1);
+                if (hr < 0) Marshal.ThrowExceptionForHR(hr);
+                Native.WaitAsync(op1, 15000);
+                IntPtr docPtr = Native.AsyncGetResultsPtr(op1);
+                if (docPtr != IntPtr.Zero)
+                {
+                    outInCom = stm1; stm1 = null;
+                    outInRas = ras1; ras1 = IntPtr.Zero;
+                    return docPtr;
+                }
+            }
+            catch
+            {
+                // Lanjut percobaan 2 (PDF ber-enkripsi izin tanpa kata sandi buka)
+            }
+            finally
+            {
+                Native.TryCloseAsync(op1);
+                if (op1 != IntPtr.Zero) Marshal.Release(op1);
+                if (ras1 != IntPtr.Zero) { Native.TryClose(ras1); Marshal.Release(ras1); }
+                if (stm1 != null) Marshal.ReleaseComObject(stm1);
+            }
+
+            // Percobaan 2: LoadFromStreamWithPasswordAsync dengan kata sandi kosong ""
+            IStream stm2 = null;
+            IntPtr ras2 = IntPtr.Zero;
+            IntPtr op2 = IntPtr.Zero;
+            IntPtr hEmpty = IntPtr.Zero;
+            try
+            {
+                stm2 = BytesToIStream(pdfBytes);
+                Guid rasIid = Native.IID_IRandomAccessStream;
+                int hr = Native.CreateRandomAccessStreamOverStream(stm2, 0, ref rasIid, out ras2);
+                if (hr < 0) Marshal.ThrowExceptionForHR(hr);
+
+                hEmpty = Native.HString(string.Empty);
+                hr = statics.LoadFromStreamWithPasswordAsync(ras2, hEmpty, out op2);
+                if (hr < 0) Marshal.ThrowExceptionForHR(hr);
+                Native.WaitAsync(op2, 15000);
+                IntPtr docPtr = Native.AsyncGetResultsPtr(op2);
+                if (docPtr != IntPtr.Zero)
+                {
+                    outInCom = stm2; stm2 = null;
+                    outInRas = ras2; ras2 = IntPtr.Zero;
+                    return docPtr;
+                }
+                return IntPtr.Zero;
+            }
+            finally
+            {
+                if (hEmpty != IntPtr.Zero) Native.WindowsDeleteString(hEmpty);
+                Native.TryCloseAsync(op2);
+                if (op2 != IntPtr.Zero) Marshal.Release(op2);
+                if (ras2 != IntPtr.Zero) { Native.TryClose(ras2); Marshal.Release(ras2); }
+                if (stm2 != null) Marshal.ReleaseComObject(stm2);
+            }
+        }
+
+        private static byte[] RenderPageToImageBytes(IPdfPage page, uint dstW, uint dstH, bool withOptions)
+        {
             IntPtr outRas = IntPtr.Zero;
             IntPtr optPtr = IntPtr.Zero;
             IntPtr renderOp = IntPtr.Zero;
             IStream outComStream = null;
+            try
+            {
+                IntPtr hRasClass = Native.HString("Windows.Storage.Streams.InMemoryRandomAccessStream");
+                int hr;
+                try
+                {
+                    hr = Native.RoActivateInstance(hRasClass, out outRas);
+                    if (hr < 0) Marshal.ThrowExceptionForHR(hr);
+                }
+                finally { Native.WindowsDeleteString(hRasClass); }
+
+                if (withOptions)
+                {
+                    IntPtr hOptClass = Native.HString("Windows.Data.Pdf.PdfPageRenderOptions");
+                    try
+                    {
+                        hr = Native.RoActivateInstance(hOptClass, out optPtr);
+                        if (hr < 0) Marshal.ThrowExceptionForHR(hr);
+                    }
+                    finally { Native.WindowsDeleteString(hOptClass); }
+
+                    IPdfPageRenderOptions opts = (IPdfPageRenderOptions)Marshal.GetObjectForIUnknown(optPtr);
+                    opts.put_DestinationWidth(dstW);
+                    opts.put_DestinationHeight(dstH);
+                    opts.put_BackgroundColor(0xFFFFFFFF); // putih penuh
+
+                    hr = page.RenderWithOptionsToStreamAsync(outRas, optPtr, out renderOp);
+                }
+                else
+                {
+                    hr = page.RenderToStreamAsync(outRas, out renderOp);
+                }
+
+                if (hr < 0) Marshal.ThrowExceptionForHR(hr);
+                Native.WaitAsync(renderOp, 15000);
+
+                Guid istreamIid = Native.IID_IStream;
+                hr = Native.CreateStreamOverRandomAccessStream(outRas, ref istreamIid, out outComStream);
+                if (hr < 0) Marshal.ThrowExceptionForHR(hr);
+
+                return ReadAllIStream(outComStream);
+            }
+            finally
+            {
+                if (outComStream != null) Marshal.ReleaseComObject(outComStream);
+                Native.TryCloseAsync(renderOp);
+                if (renderOp != IntPtr.Zero) Marshal.Release(renderOp);
+                if (optPtr != IntPtr.Zero) Marshal.Release(optPtr);
+                if (outRas != IntPtr.Zero) { Native.TryClose(outRas); Marshal.Release(outRas); }
+            }
+        }
+
+        private static Bitmap RenderPdfBytesMta(byte[] pdfBytes, int maxDim, Image badge)
+        {
+            int roHr = Native.RoInitialize(1);
+            bool needRoUninit = (roHr == 0 || roHr == 1);
+
+            IStream inComStream = null;
+            IntPtr inRas = IntPtr.Zero;
+            IntPtr factoryPtr = IntPtr.Zero;
+            IntPtr docPtr = IntPtr.Zero;
+            IntPtr pagePtr = IntPtr.Zero;
 
             try
             {
-                inComStream = BytesToIStream(pdfBytes);
-                Guid rasIid = Native.IID_IRandomAccessStream;
-                int hr = Native.CreateRandomAccessStreamOverStream(inComStream, 0, ref rasIid, out inRas);
-                if (hr < 0) Marshal.ThrowExceptionForHR(hr);
-
                 IntPtr hDocClass = Native.HString("Windows.Data.Pdf.PdfDocument");
+                int hr;
                 try
                 {
                     Guid staticsIid = Native.IID_IPdfDocumentStatics;
@@ -428,11 +929,7 @@ namespace JagoPdfThumb
                 finally { Native.WindowsDeleteString(hDocClass); }
 
                 IPdfDocumentStatics statics = (IPdfDocumentStatics)Marshal.GetObjectForIUnknown(factoryPtr);
-                hr = statics.LoadFromStreamAsync(inRas, out loadOp);
-                if (hr < 0) Marshal.ThrowExceptionForHR(hr);
-
-                Native.WaitAsync(loadOp, 8000);
-                docPtr = Native.AsyncGetResultsPtr(loadOp);
+                docPtr = LoadPdfDocWithOptionalEmptyPassword(statics, pdfBytes, out inComStream, out inRas);
                 if (docPtr == IntPtr.Zero) return null;
 
                 IPdfDocument doc = (IPdfDocument)Marshal.GetObjectForIUnknown(docPtr);
@@ -446,85 +943,59 @@ namespace JagoPdfThumb
 
                 WinRtSize sz;
                 page.get_Size(out sz);
-                if (sz.Width <= 0 || sz.Height <= 0) return null;
+                if (float.IsNaN(sz.Width) || float.IsNaN(sz.Height) || float.IsInfinity(sz.Width) || float.IsInfinity(sz.Height) || sz.Width <= 0 || sz.Height <= 0)
+                    return null;
 
                 double scale = Math.Min((double)maxDim / sz.Width, (double)maxDim / sz.Height);
                 uint dstW = (uint)Math.Max(1, Math.Round(sz.Width * scale));
                 uint dstH = (uint)Math.Max(1, Math.Round(sz.Height * scale));
 
-                IntPtr hRasClass = Native.HString("Windows.Storage.Streams.InMemoryRandomAccessStream");
+                byte[] imgBytes = null;
                 try
                 {
-                    hr = Native.RoActivateInstance(hRasClass, out outRas);
-                    if (hr < 0) Marshal.ThrowExceptionForHR(hr);
+                    imgBytes = RenderPageToImageBytes(page, dstW, dstH, true);
                 }
-                finally { Native.WindowsDeleteString(hRasClass); }
-
-                IntPtr hOptClass = Native.HString("Windows.Data.Pdf.PdfPageRenderOptions");
-                try
+                catch
                 {
-                    hr = Native.RoActivateInstance(hOptClass, out optPtr);
-                    if (hr < 0) Marshal.ThrowExceptionForHR(hr);
+                    // Beberapa halaman gagal saat memakai PdfPageRenderOptions -> coba render standar
+                    imgBytes = RenderPageToImageBytes(page, dstW, dstH, false);
                 }
-                finally { Native.WindowsDeleteString(hOptClass); }
 
-                IPdfPageRenderOptions opts = (IPdfPageRenderOptions)Marshal.GetObjectForIUnknown(optPtr);
-                opts.put_DestinationWidth(dstW);
-                opts.put_DestinationHeight(dstH);
-                opts.put_BackgroundColor(0xFFFFFFFF); // putih penuh
-
-                hr = page.RenderWithOptionsToStreamAsync(outRas, optPtr, out renderOp);
-                if (hr < 0) Marshal.ThrowExceptionForHR(hr);
-                Native.WaitAsync(renderOp, 8000);
-
-                Guid istreamIid = Native.IID_IStream;
-                hr = Native.CreateStreamOverRandomAccessStream(outRas, ref istreamIid, out outComStream);
-                if (hr < 0) Marshal.ThrowExceptionForHR(hr);
-
-                byte[] imgBytes = ReadAllIStream(outComStream);
+                if (imgBytes == null || imgBytes.Length < 32) return null;
                 using (MemoryStream ms = new MemoryStream(imgBytes))
                 using (Image rendered = Image.FromStream(ms))
                 {
-                    Bitmap result = new Bitmap((int)dstW, (int)dstH, PixelFormat.Format32bppArgb);
-                    using (Graphics g = Graphics.FromImage(result))
-                    {
-                        g.SmoothingMode = SmoothingMode.HighQuality;
-                        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                        g.Clear(Color.White);
-                        g.DrawImage(rendered, 0, 0, dstW, dstH);
-
-                        // Bingkai tipis halaman agar rapi di mode gelap maupun terang Windows Explorer
-                        using (Pen border = new Pen(Color.FromArgb(60, 0, 0, 0), 1f))
-                        {
-                            g.DrawRectangle(border, 0, 0, dstW - 1, dstH - 1);
-                        }
-
-                        // Logo kecil Jago PDF di sudut kanan bawah (ikon sudah bersudut membulat)
-                        if (badge != null)
-                        {
-                            int bSize = Math.Max(18, Math.Min(60, (int)Math.Round(Math.Min(dstW, dstH) * 0.27)));
-                            int pad = Math.Max(4, bSize / 8);
-                            int bx = (int)dstW - bSize - pad;
-                            int by = (int)dstH - bSize - pad;
-                            g.DrawImage(badge, bx, by, bSize, bSize);
-                        }
-                    }
-                    return result;
+                    return ComposeThumbnail(rendered, (int)dstW, (int)dstH, badge);
                 }
             }
             finally
             {
-                if (outComStream != null) Marshal.ReleaseComObject(outComStream);
-                if (renderOp != IntPtr.Zero) Marshal.Release(renderOp);
-                if (optPtr != IntPtr.Zero) Marshal.Release(optPtr);
-                if (outRas != IntPtr.Zero) Marshal.Release(outRas);
-                if (pagePtr != IntPtr.Zero) Marshal.Release(pagePtr);
+                if (pagePtr != IntPtr.Zero) { Native.TryClose(pagePtr); Marshal.Release(pagePtr); }
                 if (docPtr != IntPtr.Zero) Marshal.Release(docPtr);
-                if (loadOp != IntPtr.Zero) Marshal.Release(loadOp);
                 if (factoryPtr != IntPtr.Zero) Marshal.Release(factoryPtr);
-                if (inRas != IntPtr.Zero) Marshal.Release(inRas);
+                if (inRas != IntPtr.Zero) { Native.TryClose(inRas); Marshal.Release(inRas); }
                 if (inComStream != null) Marshal.ReleaseComObject(inComStream);
+                if (needRoUninit) Native.RoUninitialize();
             }
+        }
+
+        private static void LogError(string stage, Exception ex)
+        {
+            try
+            {
+                string logPath = Path.Combine(Path.GetTempPath(), "jago-pdf-thumb.log");
+                lock (_logLock)
+                {
+                    if (File.Exists(logPath))
+                    {
+                        FileInfo fi = new FileInfo(logPath);
+                        if (fi.Length > 32768) File.WriteAllText(logPath, string.Empty);
+                    }
+                    string line = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " [" + stage + "] " + (ex != null ? ex.Message : "unknown") + Environment.NewLine;
+                    File.AppendAllText(logPath, line);
+                }
+            }
+            catch { }
         }
     }
 }
