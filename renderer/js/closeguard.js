@@ -6,9 +6,10 @@ const CloseGuard = {
   async ask() {
     await kt.closeAck();
     if (CloseGuard.open) return;
-    if (!Docs.list.length) { await kt.recoveryClear(Autosave.sid); return kt.closeNow(); }
+    const docs = Docs.list.slice(), dirty = docs.filter((d) => d.dirty || Object.values(d.ovl).some((a) => a.length));
+    if (!dirty.length) { await kt.recoveryClear(Autosave.sid); return kt.closeNow(); }
     CloseGuard.open = true;
-    const docs = Docs.list.slice(), dirty = docs.filter((d) => d.dirty || Object.values(d.ovl).some((a) => a.length)), checks = new Map();
+    const checks = new Map();
     const rows = docs.map((d) => {
       const isDirty = dirty.includes(d), cb = h('input', { type: 'checkbox', checked: isDirty, disabled: !isDirty }); checks.set(d, cb);
       return h('div', { class: 'in', style: { padding: '6px 8px', border: '1px solid var(--line)', borderRadius: '6px', alignItems: 'flex-start' } }, cb,
