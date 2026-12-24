@@ -55,8 +55,7 @@ const TOOLDEFS = {
     fields: [{ k: 'sheet', label: 'Ukuran lembar', type: 'paper', v: 'A3' }, { k: 'marks', label: 'Tanda potong', type: 'check', v: false }, { k: 'slots', type: 'slots', wide: true }], fn: (b, v) => KT.manual(b, v) },
   evenodd: { title: 'Acak halaman genap/ganjil', hint: 'Untuk cetak bolak-balik manual pada printer biasa.',
     fields: [{ k: 'mode', label: 'Urutan', type: 'select', v: 'odd-evenrev', opts: [['odd-even', 'Ganjil lalu genap'], ['odd-evenrev', 'Ganjil lalu genap terbalik (balik tumpukan)'], ['even-odd', 'Genap lalu ganjil'], ['evenrev-odd', 'Genap terbalik lalu ganjil'], ['swap', 'Tukar pasangan (1↔2, 3↔4)']] }], fn: (b, v) => KT.shuffleEvenOdd(b, v) },
-  shuffle: { title: 'Acak halaman untuk imposisi', hint: 'Mengurutkan ulang halaman sebelum N-up / step and repeat.',
-    fields: [{ k: 'mode', label: 'Mode', type: 'select', v: 'cutstack', opts: [['cutstack', 'Potong & tumpuk (cut and stack)'], ['repeat', 'Ulangi tiap halaman N kali'], ['backs', 'Sisipkan halaman belakang kosong'], ['booklet', 'Urutan booklet (tanpa penempatan)']] }, { k: 'per', label: 'N (halaman per lembar / ulangan)', type: 'number', v: 4, min: 1, show: (v) => ['cutstack', 'repeat'].includes(v.mode) }], fn: (b, v) => KT.shuffleForImposing(b, v) },
+  shuffle: { title: 'Acak halaman untuk imposisi', hint: 'Mengurutkan ulang halaman sebelum N-up / step and repeat (gaya Adobe Acrobat + Preset Cepat Jago PDF).', shuffleUI: true, fields: [], fn: (b, v) => KT.shuffleForImposing(b, v) },
   trim: { title: 'Pangkas dan geser', hint: 'Pangkas tepi dan/atau geser isi halaman. Nilai negatif memperluas halaman.',
     fields: [{ k: 'left', label: 'Kiri', type: 'number', v: 0, step: 0.5, unit: 'mm' }, { k: 'right', label: 'Kanan', type: 'number', v: 0, step: 0.5, unit: 'mm' }, { k: 'top', label: 'Atas', type: 'number', v: 0, step: 0.5, unit: 'mm' }, { k: 'bottom', label: 'Bawah', type: 'number', v: 0, step: 0.5, unit: 'mm' },
       { k: 'shiftX', label: 'Geser horizontal', type: 'number', v: 0, step: 0.5, unit: 'mm' }, { k: 'shiftY', label: 'Geser vertikal', type: 'number', v: 0, step: 0.5, unit: 'mm' },
@@ -98,6 +97,7 @@ const Tools = {
     const d = TOOLDEFS[id]; if (!d) return;
     if (d.wizard) return Wizard.open(id);
     if (d.cropPages) return CropPages.open();
+    if (d.shuffleUI) return ShuffleUI.open();
     if (!Docs.cur) return toast('Buka dokumen PDF dulu.', true);
     const n = Docs.cur.n;
     const fields = d.fields.map((f) => (f.k === 'pages' && f.v === '' ? { ...f, v: String(V.cur + 1) } : f));

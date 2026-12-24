@@ -252,3 +252,32 @@ ipcMain.handle('recovery-clear', async (_e, session) => { // hapus semua (tanpa 
   for (const n of names.filter((x) => x.endsWith('.json'))) { try { const j = JSON.parse(await fs.promises.readFile(path.join(recDir(), n), 'utf8')); if (!session || j.session === session) for (const x of ['.pdf', '.json']) await fs.promises.rm(path.join(recDir(), j.id + x), { force: true }); } catch (e) { /* abaikan */ } }
 });
 ipcMain.handle('app-version', () => app.getVersion());
+
+// ---------- pemeriksa & pengunduh pembaruan dari GitHub Releases ----------
+const UpdaterMod = require('./updater.js');
+let _updateAbort = null, _updateFile = null;
+ipcMain.handle('update-check', async () => UpdaterMod.checkUpdate({ currentVersion: app.getVersion(), platform: process.platform }));
+ipcMain.handle('update-download', async (e, req) => {
+  if (_updateAbort) { try { _updateAbort.abort(); } catch (_) {} }
+  _updateAbort = new AbortController();
+  _updateFile = null;
+  const destDir = process.platform === 'linux' ? app.getPath('downloads') : path.join(os.tmpdir(), 'jago-pdf-update');
+  const res = await UpdaterMod.downloadAsset({
+    url: req && req.url,
+    fileName: req && req.fileName,
+    destDir,
+    signal: _updateAbort.signal,
+    onProgress: (p) => { try { if (!e.sender.isDestroyed()) e.sender.send('update-progress', p); } catch (_) {} },
+  });
+  _updateAbort = null;
+  if (res && res.ok) _updateFile = res.filePath;
+  return res;
+});
+ipcMain.handle('update-cancel', () => { if (_updateAbort) { _updateAbort.abort(); _updateAbort = null; } return true; });
+ipcMain.handle('update-install', (_e, fp) => {
+  if (!_updateFile || path.resolve(String(fp || '')) !== path.resolve(_updateFile)) return { ok: false, error: 'Berkas pembaruan tidak valid.' };
+  return UpdaterMod.launchInstaller(_updateFile, process.platform, shell);
+});
+ipcMain.handle('open-external', (_e, url) => {
+  if (typeof url === 'string' && /^https:\/\/github\.com\/ervanal12\/jago-pdf\b/i.test(url)) return shell.openExternal(url);
+});

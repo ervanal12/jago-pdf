@@ -34,7 +34,7 @@ const Settings = {
   ],
   DEF() {
     const sc = {}; Settings.ACTIONS.forEach((a) => { if (a.def) sc[a.id] = a.def; });
-    return { unit: 'mm', defaultZoom: 'width', showThumbs: true, shortcuts: sc, customCmds: [] };
+    return { unit: 'mm', defaultZoom: 'width', showThumbs: true, autoUpdate: true, shortcuts: sc, customCmds: [] };
   },
   get() {
     const def = Settings.DEF(), s = store.get('settings', {});
@@ -105,12 +105,14 @@ const Settings = {
     const zoomSel = h('select', { 'data-k': 'defaultZoom', onchange: () => { st.defaultZoom = zoomSel.value; Settings.save(st); } },
       Settings.ZOOMS.map(([v, l]) => h('option', { value: v, selected: v === st.defaultZoom }, l)));
     const thumbsChk = h('input', { type: 'checkbox', checked: !!st.showThumbs, onchange: () => { st.showThumbs = thumbsChk.checked; if ($('#side')) $('#side').dataset.userToggled = ''; Settings.save(st); } });
+    const updChk = h('input', { type: 'checkbox', 'data-k': 'autoUpdate', checked: st.autoUpdate !== false, onchange: () => { st.autoUpdate = updChk.checked; Settings.save(st); } });
     panes.umum = h('div', { style: { display: 'grid', gap: '10px', alignContent: 'start' } },
       h('div', { class: 'box', style: { display: 'grid', gap: '8px' } },
         h('b', {}, 'Tampilan & satuan'),
         h('div', { class: 'fld' }, h('label', {}, 'Satuan ukuran halaman'), h('div', { class: 'in' }, unitSel, h('small', {}, 'Ditampilkan di bilah status bawah (mis. 80×49 mm)'))),
         h('div', { class: 'fld' }, h('label', {}, 'Zoom bawaan saat buka PDF'), h('div', { class: 'in' }, zoomSel)),
-        h('div', { class: 'fld' }, h('label', {}, 'Panel halaman kiri'), h('label', { style: { display: 'flex', gap: '6px', alignItems: 'center' } }, thumbsChk, 'Tampilkan otomatis saat membuka PDF'))),
+        h('div', { class: 'fld' }, h('label', {}, 'Panel halaman kiri'), h('label', { style: { display: 'flex', gap: '6px', alignItems: 'center' } }, thumbsChk, 'Tampilkan otomatis saat membuka PDF')),
+        h('div', { class: 'fld' }, h('label', {}, 'Pembaruan aplikasi'), h('label', { style: { display: 'flex', gap: '6px', alignItems: 'center' } }, updChk, 'Periksa pembaruan otomatis saat online'))),
       h('div', { class: 'hint' }, 'Semua perubahan pengaturan langsung tersimpan otomatis di komputer ini.'));
 
     // ---------- Tab 2: Tema ----------

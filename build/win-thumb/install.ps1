@@ -8,7 +8,7 @@ if (-not (Test-Path $DllPath)) {
 $DllPath = (Resolve-Path $DllPath).Path
 $clsid = '{8A4C6E21-5F9B-4D13-9C72-3E8A1F6B4D09}'
 $thumbGuid = '{E357FCCD-A995-4576-B01F-234630154E96}'
-$codeBase = (New-Object System.Uri($DllPath)).AbsoluteUri
+$codeBase = 'file:///' + ($DllPath -replace '\\', '/')
 $asmName = 'JagoPdfThumb, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null'
 
 $clsidKey = "HKCU:\Software\Classes\CLSID\$clsid"
@@ -31,6 +31,7 @@ $targets = @(
   'HKCU:\Software\Classes\.pdf',
   'HKCU:\Software\Classes\SystemFileAssociations\.pdf',
   'HKCU:\Software\Classes\id.jago.pdf',
+  'HKCU:\Software\Classes\Dokumen PDF',
   'HKCU:\Software\Classes\Applications\Jago PDF.exe'
 )
 foreach ($t in $targets) {
@@ -40,6 +41,7 @@ foreach ($t in $targets) {
 }
 Set-ItemProperty -Path 'HKCU:\Software\Classes\.pdf' -Name 'TypeOverlay' -Value ''
 Set-ItemProperty -Path 'HKCU:\Software\Classes\id.jago.pdf' -Name 'TypeOverlay' -Value ''
+Set-ItemProperty -Path 'HKCU:\Software\Classes\Dokumen PDF' -Name 'TypeOverlay' -Value ''
 
 # Beri tahu Windows Explorer agar menyegarkan tampilan ikon & thumbnail
 Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public class ShNotify { [DllImport("shell32.dll")] public static extern void SHChangeNotify(int e, uint f, IntPtr a, IntPtr b); }'

@@ -6,6 +6,7 @@ $targets = @(
   'HKCU:\Software\Classes\.pdf',
   'HKCU:\Software\Classes\SystemFileAssociations\.pdf',
   'HKCU:\Software\Classes\id.jago.pdf',
+  'HKCU:\Software\Classes\Dokumen PDF',
   'HKCU:\Software\Classes\Applications\Jago PDF.exe'
 )
 foreach ($t in $targets) {
@@ -16,6 +17,7 @@ foreach ($t in $targets) {
 }
 Remove-ItemProperty -Path 'HKCU:\Software\Classes\.pdf' -Name 'TypeOverlay' -ErrorAction SilentlyContinue
 Remove-ItemProperty -Path 'HKCU:\Software\Classes\id.jago.pdf' -Name 'TypeOverlay' -ErrorAction SilentlyContinue
+Remove-ItemProperty -Path 'HKCU:\Software\Classes\Dokumen PDF' -Name 'TypeOverlay' -ErrorAction SilentlyContinue
 Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public class ShNotify { [DllImport("shell32.dll")] public static extern void SHChangeNotify(int e, uint f, IntPtr a, IntPtr b); }'
 [ShNotify]::SHChangeNotify(0x08000000, 0x0000, [IntPtr]::Zero, [IntPtr]::Zero)
 Write-Host "Pratinjau thumbnail Jago PDF dilepas."

@@ -18,7 +18,7 @@ const MENUS = [
   ['Alat halaman: Cerminkan…', '', tool('mirror')], ['Crop Pages (Pangkas halaman)…', '', () => CropPages.open()], '-', ['Info atau ubah…', '', () => Tools.info()], ['Sisipkan halaman…', '', tool('insert')], ['Buat dokumen contoh…', '', () => Tools.sample()], '-',
   ['Tempel teks dan nomor…', '', tool('stamp')], ['Tempel masking tape…', '', tool('tape')], ['Lepas teks dan nomor', '', () => Tools.peel('text')], ['Lepas masking tape', '', () => Tools.peel('tape')], ['Lepas registration marks', '', () => Tools.peel('marks')]]],
   ['Alat', [['Buat Sertifikat Massal…', '', () => Cert.open()], ['Kalkulator cetak', 'Ctrl+K lalu "kalkulator"', () => Shell.show('calc')], ['Beranda (penjelajah berkas)', '', () => Shell.show('home')], '-', ['Pengaturan…', 'Ctrl+,', () => Settings.open()]]],
-  ['Bantuan', [['Pintasan papan ketik', '', () => Shell.help()], ['Tentang Jago PDF', '', () => Shell.about()]]],
+  ['Bantuan', [['Pintasan papan ketik', '', () => Shell.help()], ['Periksa pembaruan…', '', () => Updater.checkManual()], '-', ['Tentang Jago PDF', '', () => Shell.about()]]],
 ];
 Shell.edit = (t) => { if (!Docs.cur) return toast('Buka dokumen PDF dulu.', true); Shell.show('doc'); Editor.setTool(t); };
 Shell.openDialog = async () => { const ps = await kt.openDialog({ multi: true }); await Shell.handle({ cmd: 'open', files: ps }); };
@@ -136,4 +136,5 @@ document.addEventListener('DOMContentLoaded', async () => {
   sp(92, 'Memeriksa pemulihan dokumen…');
   await guard(() => Autosave.checkRecovery())();
   sp(100, 'Siap!');
+  if (typeof Updater !== 'undefined') Updater.autoCheck();
 });

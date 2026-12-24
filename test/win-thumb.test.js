@@ -8,8 +8,9 @@ const KT = globalThis.KT, root = path.join(__dirname, '..');
 const thumbDir = path.join(root, 'build', 'win-thumb');
 const buildScript = path.join(thumbDir, 'build.ps1');
 const out = path.join(__dirname, 'out', 'win-thumb');
-const dllPath = path.join(out, 'JagoPdfThumb.test.dll');
-fs.mkdirSync(out, { recursive: true });
+const spacedDir = path.join(out, 'Jago PDF');
+const dllPath = path.join(spacedDir, 'JagoPdfThumb.dll');
+fs.mkdirSync(spacedDir, { recursive: true });
 
 (async () => {
   assert.ok(fs.existsSync(buildScript), 'build/win-thumb/build.ps1 belum ada');
@@ -66,5 +67,24 @@ fs.mkdirSync(out, { recursive: true });
     assert.ok(w > 64 && h > 64 && Math.max(w, h) <= 256, `Ukuran thumbnail tidak wajar (${label}): ${w}x${h}`);
     console.log(`ok   JagoPdfThumb.dll (${label}) -> ${w}x${h} px (${buf.length} byte)`);
   }
+
+  // Regresi: CodeBase untuk mscoree.dll tidak boleh meng-encode spasi jadi %20 dan ProgID "Dokumen PDF" harus terdaftar
+  const nsh = fs.readFileSync(path.join(root, 'build', 'installer.nsh'), 'utf8');
+  const ips = fs.readFileSync(path.join(thumbDir, 'install.ps1'), 'utf8');
+  assert.ok(!nsh.includes('%20'), 'installer.nsh tidak boleh mengubah spasi menjadi %20 pada CodeBase');
+  assert.ok(!ips.includes('.AbsoluteUri'), 'install.ps1 tidak boleh memakai .AbsoluteUri (mengubah spasi jadi %20)');
+  assert.ok(nsh.includes('Software\\Classes\\Dokumen PDF\\ShellEx\\{E357FCCD-A995-4576-B01F-234630154E96}'), 'installer.nsh harus mendaftarkan ShellEx untuk ProgID Dokumen PDF');
+  assert.ok(ips.includes('HKCU:\\Software\\Classes\\Dokumen PDF'), 'install.ps1 harus mendaftarkan ShellEx untuk ProgID Dokumen PDF');
+
+  // Uji Assembly.Load memakai CodeBase ber-spasi ("Jago PDF") seperti saat Explorer memuat via mscoree.dll
+  const psLoad = `
+    $cb = 'file:///' + (${JSON.stringify(dllPath)} -replace '\\\\', '/')
+    $an = New-Object System.Reflection.AssemblyName('JagoPdfThumb, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null')
+    $an.CodeBase = $cb
+    $a = [System.Reflection.Assembly]::Load($an)
+    if (-not $a -or -not $a.Location) { throw 'Assembly.Load gagal' }
+  `;
+  execFileSync('powershell', ['-NoProfile', '-Command', psLoad], { stdio: 'inherit' });
+  console.log('ok   Assembly.Load dengan CodeBase ber-spasi ("Jago PDF") & pendaftaran Dokumen PDF');
   console.log('SEMUA OK (win-thumb)');
 })();
