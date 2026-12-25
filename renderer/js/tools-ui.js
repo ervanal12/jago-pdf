@@ -53,13 +53,9 @@ const TOOLDEFS = {
       { k: 'dir', label: 'Arah', type: 'select', v: 'ltr', opts: [['ltr', 'Kiri→kanan'], ['rtl', 'Kanan→kiri']] }, { k: 'gap', label: 'Jarak', type: 'number', v: 0, unit: 'mm' }], fn: (b, v) => KT.join(b, v) },
   manual: { title: 'Imposisi manual', hint: 'Tentukan sendiri posisi tiap halaman pada lembar (X,Y dari kiri-bawah dalam mm; lebar & tinggi 0 = ukuran asli). Nomor halaman relatif per lembar; tiap lembar memakai halaman berikutnya.',
     fields: [{ k: 'sheet', label: 'Ukuran lembar', type: 'paper', v: 'A3' }, { k: 'marks', label: 'Tanda potong', type: 'check', v: false }, { k: 'slots', type: 'slots', wide: true }], fn: (b, v) => KT.manual(b, v) },
-  evenodd: { title: 'Acak halaman genap/ganjil', hint: 'Untuk cetak bolak-balik manual pada printer biasa.',
-    fields: [{ k: 'mode', label: 'Urutan', type: 'select', v: 'odd-evenrev', opts: [['odd-even', 'Ganjil lalu genap'], ['odd-evenrev', 'Ganjil lalu genap terbalik (balik tumpukan)'], ['even-odd', 'Genap lalu ganjil'], ['evenrev-odd', 'Genap terbalik lalu ganjil'], ['swap', 'Tukar pasangan (1↔2, 3↔4)']] }], fn: (b, v) => KT.shuffleEvenOdd(b, v) },
+  evenodd: { title: 'Acak halaman genap/ganjil', hint: 'Pisah, susun ulang, balik, putar 180°, atau gabung berselang-seling halaman ganjil/genap ala Adobe Acrobat.', evenOddUI: true, fields: [], fn: (b, v) => KT.shuffleEvenOdd(b, v) },
   shuffle: { title: 'Acak halaman untuk imposisi', hint: 'Mengurutkan ulang halaman sebelum N-up / step and repeat (gaya Adobe Acrobat + Preset Cepat Jago PDF).', shuffleUI: true, fields: [], fn: (b, v) => KT.shuffleForImposing(b, v) },
-  trim: { title: 'Pangkas dan geser', hint: 'Pangkas tepi dan/atau geser isi halaman. Nilai negatif memperluas halaman.',
-    fields: [{ k: 'left', label: 'Kiri', type: 'number', v: 0, step: 0.5, unit: 'mm' }, { k: 'right', label: 'Kanan', type: 'number', v: 0, step: 0.5, unit: 'mm' }, { k: 'top', label: 'Atas', type: 'number', v: 0, step: 0.5, unit: 'mm' }, { k: 'bottom', label: 'Bawah', type: 'number', v: 0, step: 0.5, unit: 'mm' },
-      { k: 'shiftX', label: 'Geser horizontal', type: 'number', v: 0, step: 0.5, unit: 'mm' }, { k: 'shiftY', label: 'Geser vertikal', type: 'number', v: 0, step: 0.5, unit: 'mm' },
-      { k: 'alternate', label: 'Cerminkan pada halaman genap', type: 'check', v: false, help: 'Margin dalam/luar untuk cetak bolak-balik' }, { ...PAGES }], fn: (b, v) => KT.trimShift(b, v) },
+  trim: { title: 'Pangkas dan geser', hint: 'Wizard 3 langkah pangkas/tambah ruang, samakan ukuran, geser bolak-balik, dan kompensasi lipatan booklet (Creep).', trimShiftUI: true, fields: [], fn: (b, v) => KT.trimShift(b, v) },
   bleed: { title: 'Tentukan bleed', hint: '“Tambah” memperbesar halaman dengan area bleed. “Tentukan” hanya menandai TrimBox/BleedBox pada halaman yang sudah memuat bleed.',
     fields: [{ k: 'mode', label: 'Mode', type: 'select', v: 'add', opts: [['add', 'Tambah bleed (halaman diperbesar)'], ['define', 'Tentukan dari halaman yang sudah ada bleed']] }, { k: 'bleed', label: 'Bleed', type: 'number', v: 3, step: 0.5, unit: 'mm' },
       { k: 'fill', label: 'Isi area bleed', type: 'select', v: 'mirror', opts: [['none', 'Kosong'], ['mirror', 'Cerminkan tepi gambar']], show: (v) => v.mode === 'add' }], fn: (b, v) => KT.defineBleeds(b, v) },
@@ -98,6 +94,8 @@ const Tools = {
     if (d.wizard) return Wizard.open(id);
     if (d.cropPages) return CropPages.open();
     if (d.shuffleUI) return ShuffleUI.open();
+    if (d.evenOddUI) return EvenOddUI.open();
+    if (d.trimShiftUI) return TrimShiftUI.open();
     if (!Docs.cur) return toast('Buka dokumen PDF dulu.', true);
     const n = Docs.cur.n;
     const fields = d.fields.map((f) => (f.k === 'pages' && f.v === '' ? { ...f, v: String(V.cur + 1) } : f));
@@ -110,7 +108,42 @@ const Tools = {
     if (id !== 'rotate' && id !== 'delete') V.goto(0);
   },
   replay() { if (!Docs.last) return toast('Belum ada aksi sebelumnya.'); return Tools.exec(Docs.last.tool, Docs.last.values).catch((e) => toast(e.message, true)); },
-  async reverse() { await Docs.apply('Balik urutan halaman', (b) => KT.reverse(b)); toast('Urutan halaman dibalik'); },
+  reverse() {
+    if (!Docs.cur) return toast('Buka dokumen PDF dulu.', true);
+    const m = modal('Balik urutan halaman', [
+      h('div', { style: { display: 'flex', gap: '14px', alignItems: 'flex-start' } },
+        h('img', { src: 'assets/jago-pdf-icon-fit.svg', width: 38, height: 38, alt: '', style: { display: 'block', flex: 'none' } }),
+        h('div', { style: { lineHeight: '1.5', fontSize: '13px' } },
+          h('div', {}, 'Ini akan membalik urutan halaman pada dokumen ini.'),
+          h('div', {}, 'Klik ', h('b', {}, 'Dokumen Baru'), ' untuk membuat salinan lalu membalik urutannya.'),
+          h('div', {}, 'Klik ', h('b', {}, 'Dokumen Ini'), ' untuk langsung membalik di dokumen yang sama.'))),
+    ], [
+      {
+        label: 'Dokumen Baru', primary: true,
+        run: async (c) => {
+          c();
+          await Docs.flush();
+          status('Membalik urutan halaman…'); await nextFrame();
+          const b = await KT.reverse(Docs.cur.bytes);
+          status('Siap');
+          await Docs.open(b, 'Balik_' + Docs.cur.name);
+          Shell.show('doc');
+          toast(`Urutan halaman dibalik di dokumen baru (${Docs.cur.n} halaman)`);
+        },
+      },
+      {
+        label: 'Dokumen Ini',
+        run: async (c) => {
+          c();
+          await Docs.apply('Balik urutan halaman', (b) => KT.reverse(b));
+          V.goto(0);
+          toast('Urutan halaman dibalik');
+        },
+      },
+      { label: 'Batal', run: (c) => c() },
+    ]);
+    m.back.querySelector('.dlg').dataset.dlg = 'reverse';
+  },
   async peel(kind) { const r = await Docs.apply('Lepas ' + kind, (b) => KT.peel(b, kind)); toast(r.removed ? `${r.removed} objek dilepas` : 'Tidak ada yang bisa dilepas'); },
   extract() {
     if (!Docs.cur) return toast('Buka dokumen PDF dulu.', true);

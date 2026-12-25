@@ -320,7 +320,7 @@ namespace JagoPdfThumb
     public class PdfThumbnailProvider : IInitializeWithStream, IInitializeWithFile, IThumbnailProvider
     {
         private static readonly SemaphoreSlim _winRtSem = new SemaphoreSlim(3, 3);
-        private static readonly SemaphoreSlim _fallbackSem = new SemaphoreSlim(1, 1);
+        private static readonly SemaphoreSlim _fallbackSem = new SemaphoreSlim(3, 3);
         private static readonly object _logLock = new object();
         private static readonly object _badgeLock = new object();
         private static byte[] _badgeBytes;
@@ -504,9 +504,17 @@ namespace JagoPdfThumb
         private static Bitmap RenderPdfViaAppFallback(byte[] pdfBytes, string filePath, int maxDim, Image badge)
         {
             string exe = FindJagoPdfExe();
-            if (string.IsNullOrEmpty(exe)) return null;
+            if (string.IsNullOrEmpty(exe))
+            {
+                LogError("Fallback(PDF.js)", new FileNotFoundException("Jago PDF.exe tidak ditemukan dari lokasi DLL."));
+                return null;
+            }
 
-            if (!_fallbackSem.Wait(20000)) return null;
+            if (!_fallbackSem.Wait(45000))
+            {
+                LogError("Fallback(PDF.js)", new TimeoutException("Antrean fallback PDF.js penuh (>45 detik)."));
+                return null;
+            }
             string tmpPdf = null;
             string tmpPng = null;
             try
@@ -534,12 +542,17 @@ namespace JagoPdfThumb
                 using (Process proc = Process.Start(psi))
                 {
                     if (proc == null) return null;
-                    if (!proc.WaitForExit(22000))
+                    if (!proc.WaitForExit(30000))
                     {
                         try { proc.Kill(); } catch { }
+                        LogError("Fallback(PDF.js)", new TimeoutException("Proses --thumb-render melebihi 30 detik."));
                         return null;
                     }
-                    if (proc.ExitCode != 0 || !File.Exists(tmpPng)) return null;
+                    if (proc.ExitCode != 0 || !File.Exists(tmpPng))
+                    {
+                        LogError("Fallback(PDF.js)", new InvalidOperationException("Proses --thumb-render gagal (exit=" + proc.ExitCode + ")."));
+                        return null;
+                    }
                 }
 
                 byte[] pngBytes = File.ReadAllBytes(tmpPng);
@@ -957,8 +970,11 @@ namespace JagoPdfThumb
                 }
                 catch
                 {
-                    // Beberapa halaman gagal saat memakai PdfPageRenderOptions -> coba render standar
-                    imgBytes = RenderPageToImageBytes(page, dstW, dstH, false);
+                    // Beberapa halaman normal gagal saat memakai PdfPageRenderOptions -> coba render standar bila ukuran wajar (<= 2000 pt)
+                    if (Math.Max(sz.Width, sz.Height) <= 2000f)
+                        imgBytes = RenderPageToImageBytes(page, dstW, dstH, false);
+                    else
+                        throw;
                 }
 
                 if (imgBytes == null || imgBytes.Length < 32) return null;

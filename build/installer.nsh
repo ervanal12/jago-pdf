@@ -148,7 +148,8 @@
   WriteRegStr SHCTX "Software\Classes\${APP_ID}" "TypeOverlay" ""
   WriteRegStr SHCTX "Software\Classes\Dokumen PDF" "TypeOverlay" ""
   System::Call 'shell32.dll::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
-  IfFileExists "$SYSDIR\ie4uinit.exe" 0 +2
+  IfFileExists "$SYSDIR\ie4uinit.exe" 0 +3
+    Exec '"$SYSDIR\ie4uinit.exe" -ClearIconCache'
     Exec '"$SYSDIR\ie4uinit.exe" -show'
 !macroend
 !macro customUnInstall

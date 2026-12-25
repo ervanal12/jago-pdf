@@ -111,5 +111,37 @@ const KT = globalThis.KT;
   assert.strictEqual(outDoc.getPage(2).getRotation().angle % 360, 90);
   console.log('ok   KT.shuffleAdvanced menghasilkan PDF valid dengan rotasi (* / >) dan halaman kosong (X)');
 
+  // 10. Acak halaman ganjil/genap ala Acrobat (opsi 1, 2, 3, 4 + balik genap + putar genap 180°)
+  const doc6 = await KT.sample({ count: 6, size: 'A5', color: false });
+  // Opsi 1: Jangan ubah urutan, tapi putar semua genap 180°
+  const eo1 = await KT.evenOddAdvanced(doc6, { action: 'keep', reverseEven: false, flipEven: true });
+  const dEo1 = await KT.L.PDFDocument.load(eo1.bytes);
+  assert.strictEqual(dEo1.getPageCount(), 6);
+  assert.strictEqual(dEo1.getPage(0).getRotation().angle % 360, 0);
+  assert.strictEqual(dEo1.getPage(1).getRotation().angle % 360, 180);
+  assert.strictEqual(dEo1.getPage(3).getRotation().angle % 360, 180);
+  assert.strictEqual(dEo1.getPage(4).getRotation().angle % 360, 0);
+  // Opsi 2: Semua ganjil dulu, lalu semua genap (dibalik + putar 180°)
+  const eo2 = await KT.evenOddAdvanced(doc6, { action: 'odd-then-even', reverseEven: true, flipEven: true });
+  assert.deepStrictEqual(eo2.order, [1, 3, 5, 6, 4, 2]);
+  const dEo2 = await KT.L.PDFDocument.load(eo2.bytes);
+  assert.strictEqual(dEo2.getPageCount(), 6);
+  assert.strictEqual(dEo2.getPage(2).getRotation().angle % 360, 0);
+  assert.strictEqual(dEo2.getPage(3).getRotation().angle % 360, 180);
+  // Opsi 3: Pisah jadi 2 dokumen (ganjil & genap)
+  const eo3 = await KT.evenOddAdvanced(doc6, { action: 'split', reverseEven: true, flipEven: false });
+  assert.deepStrictEqual(eo3.oddOrder, [1, 3, 5]);
+  assert.deepStrictEqual(eo3.evenOrder, [6, 4, 2]);
+  assert.strictEqual((await KT.L.PDFDocument.load(eo3.oddBytes)).getPageCount(), 3);
+  assert.strictEqual((await KT.L.PDFDocument.load(eo3.evenBytes)).getPageCount(), 3);
+  // Opsi 4: Gabungkan kembali secara berselang-seling (dengan balik genap & putar 180°)
+  const eo4 = await KT.mergeAlternate(eo3.oddBytes, eo3.evenBytes, { reverseEven: true, flipEven: true });
+  const dEo4 = await KT.L.PDFDocument.load(eo4.bytes);
+  assert.strictEqual(dEo4.getPageCount(), 6);
+  assert.strictEqual(dEo4.getPage(0).getRotation().angle % 360, 0);
+  assert.strictEqual(dEo4.getPage(1).getRotation().angle % 360, 180);
+  assert.strictEqual(dEo4.getPage(5).getRotation().angle % 360, 180);
+  console.log('ok   evenOddAdvanced (opsi 1-3) & mergeAlternate (opsi 4) dengan balik/putar genap 180°');
+
   console.log('SEMUA OK (shuffle)');
 })();

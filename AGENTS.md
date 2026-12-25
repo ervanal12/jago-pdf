@@ -51,4 +51,4 @@ Bahasa antarmuka: Indonesia. Balas pengguna dalam bahasa Indonesia, dengan bahas
 8. Warna aksen UI hijau tosca, belum diselaraskan dengan logo indigo-oranye. Info versi file .exe menampilkan versi Electron.
 9. PDF berpassword dan PDF sangat besar (>1000 halaman) belum dioptimalkan. Undo hanya di memori (15 langkah).
 
-Built with Clone Twist skill — dibuat oleh Ervan Alfian
+dibuat oleh Ervan Alfian 2026
