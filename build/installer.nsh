@@ -84,6 +84,12 @@
   WriteRegStr SHCTX "Software\Classes\SystemFileAssociations\${EXT}\shell\JagoPDF" "SubCommands" ""
   WriteRegStr SHCTX "Software\Classes\SystemFileAssociations\${EXT}\shell\JagoPDF" "Icon" '"$INSTDIR\${APP_EXECUTABLE_FILENAME}"'
 !macroend
+!macro KtUnregProgId PROG
+  ReadRegStr $0 SHCTX "Software\Classes\${PROG}\ShellEx\{E357FCCD-A995-4576-B01F-234630154E96}" ""
+  ${If} $0 == "{8A4C6E21-5F9B-4D13-9C72-3E8A1F6B4D09}"
+    DeleteRegKey SHCTX "Software\Classes\${PROG}\ShellEx\{E357FCCD-A995-4576-B01F-234630154E96}"
+  ${EndIf}
+!macroend
 !macro customInstall
   ; bersihkan menu versi lama (nama "Cetakin") bila pernah terpasang
   DeleteRegKey SHCTX "Software\Classes\SystemFileAssociations\.pdf\shell\CetakinPDF"
@@ -127,7 +133,11 @@
   StrCpy $1 "file:///$1"
 
   WriteRegStr SHCTX "Software\Classes\CLSID\{8A4C6E21-5F9B-4D13-9C72-3E8A1F6B4D09}" "" "Jago PDF Thumbnail Provider"
-  WriteRegDWORD SHCTX "Software\Classes\CLSID\{8A4C6E21-5F9B-4D13-9C72-3E8A1F6B4D09}" "DisableProcessIsolation" 1
+  ; Gunakan isolasi proses resmi Windows (dllhost.exe / COM Surrogate) agar aman dan tidak mengunci DLL saat pembaruan
+  DeleteRegValue SHCTX "Software\Classes\CLSID\{8A4C6E21-5F9B-4D13-9C72-3E8A1F6B4D09}" "DisableProcessIsolation"
+  DeleteRegValue HKCU "Software\Classes\CLSID\{8A4C6E21-5F9B-4D13-9C72-3E8A1F6B4D09}" "DisableProcessIsolation"
+  WriteRegStr SHCTX "Software\Microsoft\Windows\CurrentVersion\Shell Extensions\Approved" "{8A4C6E21-5F9B-4D13-9C72-3E8A1F6B4D09}" "Jago PDF Thumbnail Provider"
+  WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" "IconsOnly" 0
   WriteRegStr SHCTX "Software\Classes\CLSID\{8A4C6E21-5F9B-4D13-9C72-3E8A1F6B4D09}\InprocServer32" "" "mscoree.dll"
   WriteRegStr SHCTX "Software\Classes\CLSID\{8A4C6E21-5F9B-4D13-9C72-3E8A1F6B4D09}\InprocServer32" "ThreadingModel" "Both"
   WriteRegStr SHCTX "Software\Classes\CLSID\{8A4C6E21-5F9B-4D13-9C72-3E8A1F6B4D09}\InprocServer32" "Class" "JagoPdfThumb.PdfThumbnailProvider"
@@ -138,6 +148,8 @@
   WriteRegStr SHCTX "Software\Classes\CLSID\{8A4C6E21-5F9B-4D13-9C72-3E8A1F6B4D09}\InprocServer32\1.0.0.0" "Assembly" "JagoPdfThumb, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null"
   WriteRegStr SHCTX "Software\Classes\CLSID\{8A4C6E21-5F9B-4D13-9C72-3E8A1F6B4D09}\InprocServer32\1.0.0.0" "RuntimeVersion" "v4.0.30319"
   WriteRegStr SHCTX "Software\Classes\CLSID\{8A4C6E21-5F9B-4D13-9C72-3E8A1F6B4D09}\InprocServer32\1.0.0.0" "CodeBase" "$1"
+  ; Hapus tanda blokir Mark of the Web (Zone.Identifier) pada DLL bila ada
+  Delete "$INSTDIR\resources\win-thumb\JagoPdfThumb.dll:Zone.Identifier"
   ; Daftarkan di semua jalur ShellEx .pdf (termasuk ProgID dan SystemFileAssociations)
   WriteRegStr SHCTX "Software\Classes\.pdf\ShellEx\{E357FCCD-A995-4576-B01F-234630154E96}" "" "{8A4C6E21-5F9B-4D13-9C72-3E8A1F6B4D09}"
   WriteRegStr SHCTX "Software\Classes\SystemFileAssociations\.pdf\ShellEx\{E357FCCD-A995-4576-B01F-234630154E96}" "" "{8A4C6E21-5F9B-4D13-9C72-3E8A1F6B4D09}"
@@ -147,10 +159,37 @@
   WriteRegStr SHCTX "Software\Classes\.pdf" "TypeOverlay" ""
   WriteRegStr SHCTX "Software\Classes\${APP_ID}" "TypeOverlay" ""
   WriteRegStr SHCTX "Software\Classes\Dokumen PDF" "TypeOverlay" ""
+  ; Daftarkan juga ke ProgId UserChoice aktif, default HKLM .pdf, dan ProgID aplikasi PDF umum
+  ReadRegStr $5 HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.pdf\UserChoice" "ProgId"
+  ${If} $5 != ""
+    WriteRegStr SHCTX "Software\Classes\$5\ShellEx\{E357FCCD-A995-4576-B01F-234630154E96}" "" "{8A4C6E21-5F9B-4D13-9C72-3E8A1F6B4D09}"
+    WriteRegStr SHCTX "Software\Classes\$5" "TypeOverlay" ""
+  ${EndIf}
+  ReadRegStr $6 HKLM "Software\Classes\.pdf" ""
+  ${If} $6 != ""
+    WriteRegStr SHCTX "Software\Classes\$6\ShellEx\{E357FCCD-A995-4576-B01F-234630154E96}" "" "{8A4C6E21-5F9B-4D13-9C72-3E8A1F6B4D09}"
+    WriteRegStr SHCTX "Software\Classes\$6" "TypeOverlay" ""
+  ${EndIf}
+  WriteRegStr SHCTX "Software\Classes\MSEdgePDF\ShellEx\{E357FCCD-A995-4576-B01F-234630154E96}" "" "{8A4C6E21-5F9B-4D13-9C72-3E8A1F6B4D09}"
+  WriteRegStr SHCTX "Software\Classes\MSEdgePDF" "TypeOverlay" ""
+  WriteRegStr SHCTX "Software\Classes\ChromePDF\ShellEx\{E357FCCD-A995-4576-B01F-234630154E96}" "" "{8A4C6E21-5F9B-4D13-9C72-3E8A1F6B4D09}"
+  WriteRegStr SHCTX "Software\Classes\ChromePDF" "TypeOverlay" ""
+  WriteRegStr SHCTX "Software\Classes\AcroExch.Document.DC\ShellEx\{E357FCCD-A995-4576-B01F-234630154E96}" "" "{8A4C6E21-5F9B-4D13-9C72-3E8A1F6B4D09}"
+  WriteRegStr SHCTX "Software\Classes\AcroExch.Document.DC" "TypeOverlay" ""
+  WriteRegStr SHCTX "Software\Classes\AcroExch.Document\ShellEx\{E357FCCD-A995-4576-B01F-234630154E96}" "" "{8A4C6E21-5F9B-4D13-9C72-3E8A1F6B4D09}"
+  WriteRegStr SHCTX "Software\Classes\AcroExch.Document" "TypeOverlay" ""
+  ; Jalankan install.ps1 secara senyap untuk memindai seluruh OpenWithProgids dan menguras cache thumbnail resmi Windows
+  ${If} ${FileExists} "$SYSDIR\WindowsPowerShell\v1.0\powershell.exe"
+    nsExec::Exec '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "$INSTDIR\resources\win-thumb\install.ps1" -DllPath "$INSTDIR\resources\win-thumb\JagoPdfThumb.dll"'
+    Pop $0
+  ${EndIf}
+  ; Bersihkan berkas cache thumbnail lama yang tidak terkunci (tanpa menghentikan Explorer)
+  Delete "$LOCALAPPDATA\Microsoft\Windows\Explorer\thumbcache_*.db"
   System::Call 'shell32.dll::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
-  IfFileExists "$SYSDIR\ie4uinit.exe" 0 +3
+  ${If} ${FileExists} "$SYSDIR\ie4uinit.exe"
     Exec '"$SYSDIR\ie4uinit.exe" -ClearIconCache'
     Exec '"$SYSDIR\ie4uinit.exe" -show'
+  ${EndIf}
 !macroend
 !macro customUnInstall
   DeleteRegKey SHCTX "Software\Classes\SystemFileAssociations\.pdf\shell\CetakinPDF"
@@ -168,11 +207,16 @@
   Delete "$SENDTO\Jago PDF - Gambar ke PDF.lnk"
   Delete "$SENDTO\Jago PDF - Kompres PDF.lnk"
   DeleteRegKey SHCTX "Software\Classes\CLSID\{8A4C6E21-5F9B-4D13-9C72-3E8A1F6B4D09}"
+  DeleteRegValue SHCTX "Software\Microsoft\Windows\CurrentVersion\Shell Extensions\Approved" "{8A4C6E21-5F9B-4D13-9C72-3E8A1F6B4D09}"
   DeleteRegKey SHCTX "Software\Classes\.pdf\ShellEx\{E357FCCD-A995-4576-B01F-234630154E96}"
   DeleteRegKey SHCTX "Software\Classes\SystemFileAssociations\.pdf\ShellEx\{E357FCCD-A995-4576-B01F-234630154E96}"
   DeleteRegKey SHCTX "Software\Classes\${APP_ID}\ShellEx\{E357FCCD-A995-4576-B01F-234630154E96}"
   DeleteRegKey SHCTX "Software\Classes\Dokumen PDF\ShellEx\{E357FCCD-A995-4576-B01F-234630154E96}"
   DeleteRegKey SHCTX "Software\Classes\Applications\${APP_EXECUTABLE_FILENAME}\ShellEx\{E357FCCD-A995-4576-B01F-234630154E96}"
+  !insertmacro KtUnregProgId "MSEdgePDF"
+  !insertmacro KtUnregProgId "ChromePDF"
+  !insertmacro KtUnregProgId "AcroExch.Document.DC"
+  !insertmacro KtUnregProgId "AcroExch.Document"
   DeleteRegValue SHCTX "Software\Classes\.pdf" "TypeOverlay"
   DeleteRegValue SHCTX "Software\Classes\${APP_ID}" "TypeOverlay"
   DeleteRegValue SHCTX "Software\Classes\Dokumen PDF" "TypeOverlay"

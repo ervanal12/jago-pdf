@@ -9,6 +9,7 @@ contextBridge.exposeInMainWorld('kt', {
   recoveryWrite: inv('recovery-write'), recoveryList: inv('recovery-list'), recoveryRead: inv('recovery-read'), recoveryDelete: inv('recovery-delete'), recoveryClear: inv('recovery-clear'),
   version: inv('app-version'),
   updateCheck: inv('update-check'), updateDownload: inv('update-download'), updateCancel: inv('update-cancel'), updateInstall: inv('update-install'), openExternal: inv('open-external'),
+  thumbDiagnose: inv('thumb-diagnose'), thumbRepair: inv('thumb-repair'),
   onUpdateProgress: (fn) => { const h = (_e, p) => fn(p); ipcRenderer.on('update-progress', h); return () => ipcRenderer.removeListener('update-progress', h); },
   printers: inv('printers'), printerProps: inv('printer-props'), fonts: inv('fonts'), tempWrite: inv('temp-write'), tempClear: inv('temp-clear'), printJob: inv('print-job'),
   pathFor: (f) => webUtils.getPathForFile(f),

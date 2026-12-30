@@ -8,7 +8,11 @@ const KT = globalThis.KT, root = path.join(__dirname, '..');
 const thumbDir = path.join(root, 'build', 'win-thumb');
 const buildScript = path.join(thumbDir, 'build.ps1');
 const out = path.join(__dirname, 'out', 'win-thumb');
-const spacedDir = path.join(out, 'Jago PDF');
+fs.mkdirSync(out, { recursive: true });
+for (const d of fs.readdirSync(out)) {
+  if (/^run-\d+$/.test(d)) { try { fs.rmSync(path.join(out, d), { recursive: true, force: true }); } catch (_) {} }
+}
+const spacedDir = path.join(out, `run-${Date.now()}`, 'Jago PDF');
 const dllPath = path.join(spacedDir, 'JagoPdfThumb.dll');
 fs.mkdirSync(spacedDir, { recursive: true });
 
@@ -20,6 +24,7 @@ fs.mkdirSync(spacedDir, { recursive: true });
   // Buat PDF contoh: A4 normal, PDF ber-BOM + header %PDF-2.0, dan spanduk lebar
   const pdf1 = path.join(out, 'sample-a4.pdf');
   const png1 = path.join(out, 'sample-a4-thumb.png');
+  const pngWow64 = path.join(out, 'sample-wow64-thumb.png');
   const normalBuf = Buffer.from(await KT.sample({ count: 2, size: 'A4', color: true }));
   fs.writeFileSync(pdf1, normalBuf);
 
@@ -33,8 +38,19 @@ fs.mkdirSync(spacedDir, { recursive: true });
 
   const psTest = `
     Add-Type -Path ${JSON.stringify(dllPath)}
-    $asm = [JagoPdfThumb.PdfThumbnailProvider].Assembly.GetName().Version.ToString()
+    $asmObj = [JagoPdfThumb.PdfThumbnailProvider].Assembly
+    $asm = $asmObj.GetName().Version.ToString()
     if ($asm -ne '1.0.0.0') { throw "Versi assembly tidak sesuai: $asm" }
+    # Uji kompilasi AnyCPU (ILOnly, bukan terkunci x64)
+    $peKind = [System.Reflection.PortableExecutableKinds]::NotAPortableExecutableImage
+    $machine = [System.Reflection.ImageFileMachine]::I386
+    $asmObj.ManifestModule.GetPEKind([ref]$peKind, [ref]$machine)
+    if ($peKind -ne [System.Reflection.PortableExecutableKinds]::ILOnly) { throw "DLL bukan AnyCPU (ILOnly): $peKind / $machine" }
+    # Uji metode resmi pembersih cache thumbnail Windows (IEmptyVolumeCache)
+    $purgeMi = [JagoPdfThumb.PdfThumbnailProvider].GetMethod('PurgeExplorerThumbnailCache')
+    if (-not $purgeMi) { throw 'Metode PurgeExplorerThumbnailCache belum ada' }
+    $cacheBytes = [JagoPdfThumb.PdfThumbnailProvider]::GetExplorerThumbnailCacheBytes()
+    if ($cacheBytes -lt 0) { throw "GetExplorerThumbnailCacheBytes gagal: $cacheBytes" }
     # Uji normalisasi BOM + %PDF-2.0
     $raw = [System.IO.File]::ReadAllBytes(${JSON.stringify(pdfBomV20)})
     $norm = [JagoPdfThumb.PdfThumbnailProvider]::NormalizePdfBytes($raw, $true)
@@ -59,6 +75,20 @@ fs.mkdirSync(spacedDir, { recursive: true });
   `;
   execFileSync('powershell', ['-NoProfile', '-Command', psTest], { stdio: 'inherit' });
 
+  // Uji WOW64 32-bit bila tersedia
+  const ps32 = 'C:\\Windows\\SysWOW64\\WindowsPowerShell\\v1.0\\powershell.exe';
+  if (fs.existsSync(ps32)) {
+    const ps32Cmd = `
+      Add-Type -Path ${JSON.stringify(dllPath)}
+      [JagoPdfThumb.PdfThumbnailProvider]::RenderFileToPng(${JSON.stringify(pdf1)}, ${JSON.stringify(pngWow64)}, 256, ${JSON.stringify(path.join(root, 'build', 'icon.png'))})
+    `;
+    execFileSync(ps32, ['-NoProfile', '-Command', ps32Cmd], { stdio: 'inherit' });
+    assert.ok(fs.existsSync(pngWow64), 'Thumbnail WOW64 32-bit tidak terbentuk');
+    const b32 = fs.readFileSync(pngWow64);
+    assert.ok(b32.length > 1000 && b32[0] === 0x89 && b32[1] === 0x50, 'Hasil PNG WOW64 32-bit tidak valid');
+    console.log(`ok   WOW64 32-bit RenderFileToPng (${b32.length} byte)`);
+  }
+
   for (const [label, pngPath] of [['A4 normal', png1], ['BOM + PDF 2.0', pngBomV20]]) {
     assert.ok(fs.existsSync(pngPath), `Gambar thumbnail PNG tidak terbentuk (${label})`);
     const buf = fs.readFileSync(pngPath);
@@ -68,17 +98,92 @@ fs.mkdirSync(spacedDir, { recursive: true });
     console.log(`ok   JagoPdfThumb.dll (${label}) -> ${w}x${h} px (${buf.length} byte)`);
   }
 
-  // Regresi: CodeBase untuk mscoree.dll tidak boleh meng-encode spasi jadi %20 dan ProgID "Dokumen PDF" harus terdaftar
+  // Uji mode out-of-process dllhost.exe (tanpa DisableProcessIsolation) + ProgID melalui IShellItemImageFactory
+  const psStr = (s) => "'" + String(s).replace(/'/g, "''") + "'";
+  const psShellTest = `
+    $ErrorActionPreference = 'Stop'
+    $clsidT = '{8A4C6E21-5F9B-4D13-9C72-3E8A1F6B9991}'
+    $thumbGuid = '{E357FCCD-A995-4576-B01F-234630154E96}'
+    $cb = 'file:///' + (${psStr(dllPath)} -replace '\\\\', '/')
+    $asm = 'JagoPdfThumb, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null'
+    $tmpPdf = Join-Path ${psStr(out)} ("oop-" + [Guid]::NewGuid().ToString('N') + ".jgthumbtest")
+    Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public class ShellThumbUnit {
+  [StructLayout(LayoutKind.Sequential)] public struct SIZE { public int cx; public int cy; }
+  [ComImport, Guid("bcc18b79-ba16-442f-80c4-8a59c30c463b"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  public interface IShellItemImageFactory { [PreserveSig] int GetImage(SIZE size, int flags, out IntPtr phbm); }
+  [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = true)]
+  public static extern int SHCreateItemFromParsingName(string pszPath, IntPtr pbc, ref Guid riid, out IShellItemImageFactory ppv);
+  [DllImport("gdi32.dll")] public static extern bool DeleteObject(IntPtr h);
+  public static int GetThumb(string path) {
+    Guid iid = new Guid("bcc18b79-ba16-442f-80c4-8a59c30c463b");
+    IShellItemImageFactory fac;
+    int hr = SHCreateItemFromParsingName(path, IntPtr.Zero, ref iid, out fac);
+    if (hr != 0) return hr;
+    try {
+      IntPtr hbm;
+      int hr2 = fac.GetImage(new SIZE { cx = 256, cy = 256 }, 0x08, out hbm);
+      if (hr2 == 0 && hbm != IntPtr.Zero) DeleteObject(hbm);
+      return hr2;
+    } finally { Marshal.ReleaseComObject(fac); }
+  }
+}
+"@
+    try {
+      Copy-Item -LiteralPath ${psStr(pdf1)} -Destination $tmpPdf -Force
+      foreach ($ck in @("HKCU:\\Software\\Classes\\CLSID\\$clsidT\\InprocServer32", "HKCU:\\Software\\Classes\\CLSID\\$clsidT\\InprocServer32\\1.0.0.0")) {
+        New-Item $ck -Force | Out-Null
+        Set-ItemProperty $ck -Name 'Class' -Value 'JagoPdfThumb.PdfThumbnailProvider'
+        Set-ItemProperty $ck -Name 'Assembly' -Value $asm
+        Set-ItemProperty $ck -Name 'RuntimeVersion' -Value 'v4.0.30319'
+        Set-ItemProperty $ck -Name 'CodeBase' -Value $cb
+      }
+      Set-ItemProperty "HKCU:\\Software\\Classes\\CLSID\\$clsidT\\InprocServer32" -Name '(Default)' -Value 'mscoree.dll'
+      Set-ItemProperty "HKCU:\\Software\\Classes\\CLSID\\$clsidT\\InprocServer32" -Name 'ThreadingModel' -Value 'Both'
+      New-Item "HKCU:\\Software\\Classes\\.jgthumbtest\\ShellEx\\$thumbGuid" -Force | Out-Null
+      Set-ItemProperty "HKCU:\\Software\\Classes\\.jgthumbtest" -Name '(Default)' -Value 'JagoThumbTest.Doc'
+      Set-ItemProperty "HKCU:\\Software\\Classes\\.jgthumbtest\\ShellEx\\$thumbGuid" -Name '(Default)' -Value $clsidT
+      New-Item "HKCU:\\Software\\Classes\\JagoThumbTest.Doc\\ShellEx\\$thumbGuid" -Force | Out-Null
+      Set-ItemProperty "HKCU:\\Software\\Classes\\JagoThumbTest.Doc\\ShellEx\\$thumbGuid" -Name '(Default)' -Value $clsidT
+      $hr = [ShellThumbUnit]::GetThumb($tmpPdf)
+      if ($hr -ne 0) { throw ("IShellItemImageFactory out-of-proc gagal: 0x{0:X8}" -f $hr) }
+    } finally {
+      Remove-Item "HKCU:\\Software\\Classes\\.jgthumbtest" -Recurse -Force -ErrorAction SilentlyContinue
+      Remove-Item "HKCU:\\Software\\Classes\\JagoThumbTest.Doc" -Recurse -Force -ErrorAction SilentlyContinue
+      Remove-Item "HKCU:\\Software\\Classes\\CLSID\\$clsidT" -Recurse -Force -ErrorAction SilentlyContinue
+      Remove-Item -LiteralPath $tmpPdf -Force -ErrorAction SilentlyContinue
+    }
+  `;
+  execFileSync('powershell', ['-NoProfile', '-Command', psShellTest], { stdio: 'inherit' });
+  console.log('ok   Mode out-of-process dllhost.exe + ProgID lewat IShellItemImageFactory');
+
+  // Regresi: CodeBase untuk mscoree.dll tidak boleh meng-encode spasi jadi %20, mode dllhost (tanpa DisableProcessIsolation=1),
+  // terdaftar di Approved, IconsOnly=0, dan mencakup ProgID aplikasi PDF umum / OpenWithProgids
   const nsh = fs.readFileSync(path.join(root, 'build', 'installer.nsh'), 'utf8');
   const ips = fs.readFileSync(path.join(thumbDir, 'install.ps1'), 'utf8');
   assert.ok(!nsh.includes('%20'), 'installer.nsh tidak boleh mengubah spasi menjadi %20 pada CodeBase');
   assert.ok(!ips.includes('.AbsoluteUri'), 'install.ps1 tidak boleh memakai .AbsoluteUri (mengubah spasi jadi %20)');
+  assert.ok(!/WriteRegDWORD[^\r\n]*DisableProcessIsolation[^\r\n]*\b1\b/.test(nsh), 'installer.nsh tidak boleh mengaktifkan DisableProcessIsolation=1');
+  assert.ok(/DeleteRegValue[^\r\n]*DisableProcessIsolation/.test(nsh), 'installer.nsh harus menghapus DisableProcessIsolation lama');
+  assert.ok(!/Set-ItemProperty[^\r\n]*DisableProcessIsolation[^\r\n]*\b1\b/.test(ips), 'install.ps1 tidak boleh mengaktifkan DisableProcessIsolation=1');
+  assert.ok(/Remove-ItemProperty[^\r\n]*DisableProcessIsolation/.test(ips), 'install.ps1 harus menghapus DisableProcessIsolation lama');
+  assert.ok(nsh.includes('Shell Extensions\\Approved'), 'installer.nsh harus mendaftarkan Shell Extensions\\Approved');
+  assert.ok(ips.includes('Shell Extensions\\Approved'), 'install.ps1 harus mendaftarkan Shell Extensions\\Approved');
+  assert.ok(nsh.includes('IconsOnly'), 'installer.nsh harus memastikan IconsOnly = 0');
+  assert.ok(ips.includes('IconsOnly'), 'install.ps1 harus memastikan IconsOnly = 0');
   assert.ok(nsh.includes('Software\\Classes\\Dokumen PDF\\ShellEx\\{E357FCCD-A995-4576-B01F-234630154E96}'), 'installer.nsh harus mendaftarkan ShellEx untuk ProgID Dokumen PDF');
   assert.ok(ips.includes('HKCU:\\Software\\Classes\\Dokumen PDF'), 'install.ps1 harus mendaftarkan ShellEx untuk ProgID Dokumen PDF');
+  for (const p of ['MSEdgePDF', 'ChromePDF', 'AcroExch.Document']) {
+    assert.ok(nsh.includes(p), `installer.nsh harus mencakup ProgID ${p}`);
+    assert.ok(ips.includes(p), `install.ps1 harus mencakup ProgID ${p}`);
+  }
+  assert.ok(ips.includes('OpenWithProgids'), 'install.ps1 harus memindai OpenWithProgids');
 
   // Uji Assembly.Load memakai CodeBase ber-spasi ("Jago PDF") seperti saat Explorer memuat via mscoree.dll
   const psLoad = `
-    $cb = 'file:///' + (${JSON.stringify(dllPath)} -replace '\\\\', '/')
+    $cb = 'file:///' + (${psStr(dllPath)} -replace '\\\\', '/')
     $an = New-Object System.Reflection.AssemblyName('JagoPdfThumb, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null')
     $an.CodeBase = $cb
     $a = [System.Reflection.Assembly]::Load($an)

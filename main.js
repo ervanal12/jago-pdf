@@ -109,6 +109,11 @@ else {
     createSplash();
     createWindow();
     dispatch(parseArgs(process.argv));
+    if (process.platform === 'win32' && !process.env.KT_NO_AUTO_THUMB) {
+      setTimeout(() => {
+        ThumbDiag.autoRepairIfNeeded({ appPath: app.getAppPath(), resourcesPath: process.resourcesPath }).catch(() => {});
+      }, 4000);
+    }
     app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) { createSplash(); createWindow(); } });
   });
   app.on('window-all-closed', () => app.quit());
@@ -212,10 +217,13 @@ ipcMain.handle('print-job', async (_e, job) => {
   const sizes = [...new Set(pages.map((p) => `${p.sw.toFixed(2)}x${p.sh.toFixed(2)}`))];
   const css = sizes.map((z, i) => { const [a, b] = z.split('x'); return `@page p${i}{size:${a}mm ${b}mm;margin:0}.s${i}{page:p${i};width:${a}mm;height:${b}mm}`; }).join('');
   const body = pages.map((p) => `<div class="pg s${sizes.indexOf(`${p.sw.toFixed(2)}x${p.sh.toFixed(2)}`)}"><img src="${require('url').pathToFileURL(p.path).href}" style="left:${p.x}mm;top:${p.y}mm;width:${p.w}mm;height:${p.h}mm"></div>`).join('');
-  const html = `<!doctype html><meta charset="utf-8"><style>html,body{margin:0;padding:0}.pg{position:relative;overflow:hidden;break-after:page;page-break-after:always}.pg:last-child{break-after:auto;page-break-after:auto}img{position:absolute;display:block}${css}</style>${body}`;
+  const rawTitle = String((job && job.title) || '').replace(/[\r\n\t\x00-\x1f]+/g, ' ').trim().slice(0, 180);
+  const jobTitle = !rawTitle ? 'Jago PDF.pdf' : (/\.pdf$/i.test(rawTitle) ? rawTitle : rawTitle + '.pdf');
+  const escTitle = jobTitle.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const html = `<!doctype html><meta charset="utf-8"><title>${escTitle}</title><style>html,body{margin:0;padding:0}.pg{position:relative;overflow:hidden;break-after:page;page-break-after:always}.pg:last-child{break-after:auto;page-break-after:auto}img{position:absolute;display:block}${css}</style>${body}`;
   await fs.promises.mkdir(PRINT_TMP, { recursive: true });
   const hf = path.join(PRINT_TMP, crypto.randomUUID() + '.html'); await fs.promises.writeFile(hf, html);
-  const w = new BrowserWindow({ show: false, webPreferences: { sandbox: true, javascript: false } });
+  const w = new BrowserWindow({ show: false, title: jobTitle, webPreferences: { sandbox: true, javascript: false } });
   try {
     await w.loadFile(hf);
     if (job.toPdf) return { ok: true, pdf: new Uint8Array(await w.webContents.printToPDF({ preferCSSPageSize: true, printBackground: true, margins: { marginType: 'none' } })) };
@@ -281,3 +289,8 @@ ipcMain.handle('update-install', (_e, fp) => {
 ipcMain.handle('open-external', (_e, url) => {
   if (typeof url === 'string' && /^https:\/\/github\.com\/ervanal12\/jago-pdf\b/i.test(url)) return shell.openExternal(url);
 });
+
+// ---------- diagnosa & perbaikan pratinjau thumbnail PDF Windows Explorer ----------
+const ThumbDiag = require('./thumb-diag.js');
+ipcMain.handle('thumb-diagnose', () => ThumbDiag.diagnose({ appPath: app.getAppPath(), resourcesPath: process.resourcesPath }));
+ipcMain.handle('thumb-repair', (_e, opts) => ThumbDiag.repair({ appPath: app.getAppPath(), resourcesPath: process.resourcesPath, clearThumbCache: !!(opts && opts.clearThumbCache) }));

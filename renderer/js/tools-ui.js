@@ -56,20 +56,14 @@ const TOOLDEFS = {
   evenodd: { title: 'Acak halaman genap/ganjil', hint: 'Pisah, susun ulang, balik, putar 180°, atau gabung berselang-seling halaman ganjil/genap ala Adobe Acrobat.', evenOddUI: true, fields: [], fn: (b, v) => KT.shuffleEvenOdd(b, v) },
   shuffle: { title: 'Acak halaman untuk imposisi', hint: 'Mengurutkan ulang halaman sebelum N-up / step and repeat (gaya Adobe Acrobat + Preset Cepat Jago PDF).', shuffleUI: true, fields: [], fn: (b, v) => KT.shuffleForImposing(b, v) },
   trim: { title: 'Pangkas dan geser', hint: 'Wizard 3 langkah pangkas/tambah ruang, samakan ukuran, geser bolak-balik, dan kompensasi lipatan booklet (Creep).', trimShiftUI: true, fields: [], fn: (b, v) => KT.trimShift(b, v) },
-  bleed: { title: 'Tentukan bleed', hint: '“Tambah” memperbesar halaman dengan area bleed. “Tentukan” hanya menandai TrimBox/BleedBox pada halaman yang sudah memuat bleed.',
-    fields: [{ k: 'mode', label: 'Mode', type: 'select', v: 'add', opts: [['add', 'Tambah bleed (halaman diperbesar)'], ['define', 'Tentukan dari halaman yang sudah ada bleed']] }, { k: 'bleed', label: 'Bleed', type: 'number', v: 3, step: 0.5, unit: 'mm' },
-      { k: 'fill', label: 'Isi area bleed', type: 'select', v: 'mirror', opts: [['none', 'Kosong'], ['mirror', 'Cerminkan tepi gambar']], show: (v) => v.mode === 'add' }], fn: (b, v) => KT.defineBleeds(b, v) },
+  bleed: { title: 'Tentukan bleed', hint: 'Tentukan atau hapus informasi bleed (5 mode ala Adobe Acrobat, bleed dalam/luar, dan rentang halaman).', bleedUI: true, fields: [], fn: (b, v) => KT.defineBleeds(b, v) },
   marks: { title: 'Pasang crop & registration marks', hint: 'Menambah margin 12 mm berisi tanda potong, target registrasi, dan label halaman. Bisa dilepas lagi lewat “Lepas registration marks”.',
     fields: [{ k: 'reg', label: 'Target registrasi', type: 'check', v: true }, { k: 'slug', label: 'Label nama berkas & halaman', type: 'check', v: true }], fn: (b, v) => KT.addMarks(b, { ...v, name: Docs.cur ? Docs.cur.name : '' }) },
   size: { title: 'Atur ukuran halaman', hint: 'Ubah semua halaman ke ukuran kertas tertentu.',
     fields: [{ k: 'size', label: 'Ukuran baru', type: 'paper', v: 'A4' }, { k: 'mode', label: 'Penyesuaian', type: 'select', v: 'fit', opts: [['fit', 'Muat (proporsional)'], ['fill', 'Penuhi (terpotong)'], ['stretch', 'Regangkan'], ['none', 'Tanpa skala (potong/lebihkan)']] },
       { k: 'alignX', label: 'Rata horizontal', type: 'select', v: 'center', opts: [['left', 'Kiri'], ['center', 'Tengah'], ['right', 'Kanan']] }, { k: 'alignY', label: 'Rata vertikal', type: 'select', v: 'center', opts: [['top', 'Atas'], ['center', 'Tengah'], ['bottom', 'Bawah']] },
       { k: 'margin', label: 'Margin', type: 'number', v: 0, unit: 'mm' }, { k: 'autoRotate', label: 'Sesuaikan orientasi', type: 'check', v: true }, { ...PAGES }], fn: (b, v) => KT.adjustSize(b, v) },
-  tile: { title: 'Ubin halaman (tile)', hint: 'Memecah halaman besar (poster/banner) menjadi potongan yang bisa dicetak di kertas kecil.',
-    fields: [{ k: 'mode', label: 'Mode', type: 'select', v: 'paper', opts: [['paper', 'Menurut ukuran kertas'], ['grid', 'Menurut jumlah baris × kolom']] },
-      { k: 'size', label: 'Kertas tiap ubin', type: 'paper', v: 'A4', show: (v) => v.mode === 'paper' }, { k: 'orient', label: 'Orientasi', type: 'select', v: 'portrait', opts: [['portrait', 'Potret'], ['landscape', 'Lanskap']], show: (v) => v.mode === 'paper' },
-      { k: 'cols', label: 'Kolom', type: 'number', v: 2, min: 1, show: (v) => v.mode === 'grid' }, { k: 'rows', label: 'Baris', type: 'number', v: 2, min: 1, show: (v) => v.mode === 'grid' },
-      { k: 'overlap', label: 'Tumpang tindih', type: 'number', v: 5, unit: 'mm' }, { k: 'labels', label: 'Label ubin (A1, A2, …)', type: 'check', v: true }], fn: (b, v) => KT.tile(b, v) },
+  tile: { title: 'Ubin halaman (tile)', hint: 'Memecah halaman (spread atau poster) menjadi beberapa halaman kecil gaya Adobe Acrobat.', tileUI: true, fields: [], fn: (b, v) => KT.tile(b, v) },
   rotate: { title: 'Putar halaman', fields: [{ ...PAGES }, { k: 'deg', label: 'Arah', type: 'select', v: '90', opts: [['90', '90° searah jarum jam'], ['180', '180°'], ['270', '90° berlawanan']] }], fn: (b, v) => KT.pageTool(b, { action: 'rotate', ...v, deg: +v.deg }) },
   delete: { title: 'Hapus halaman', fields: [{ ...PAGES, v: '' }], fn: (b, v) => KT.pageTool(b, { action: 'delete', ...v }) },
   duplicate: { title: 'Gandakan halaman', fields: [{ ...PAGES, v: '1' }, { k: 'count', label: 'Tambahan salinan', type: 'number', v: 1, min: 1 }], fn: (b, v) => KT.pageTool(b, { action: 'duplicate', ...v }) },
@@ -96,6 +90,8 @@ const Tools = {
     if (d.shuffleUI) return ShuffleUI.open();
     if (d.evenOddUI) return EvenOddUI.open();
     if (d.trimShiftUI) return TrimShiftUI.open();
+    if (d.bleedUI) return BleedUI.open();
+    if (d.tileUI) return TileUI.open();
     if (!Docs.cur) return toast('Buka dokumen PDF dulu.', true);
     const n = Docs.cur.n;
     const fields = d.fields.map((f) => (f.k === 'pages' && f.v === '' ? { ...f, v: String(V.cur + 1) } : f));

@@ -4,13 +4,14 @@ $ErrorActionPreference = 'Stop'
 $dir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $root = Split-Path -Parent (Split-Path -Parent $dir)
 $csc = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-if (-not (Test-Path $csc)) { throw "csc.exe tidak ditemukan di $csc" }
+if (-not (Test-Path $csc)) { $csc = 'C:\Windows\Microsoft.NET\Framework\v4.0.30319\csc.exe' }
+if (-not (Test-Path $csc)) { throw "csc.exe tidak ditemukan di .NET Framework 4.x" }
 
 $src = Join-Path $dir 'JagoPdfThumb.cs'
 $out = if ($OutPath) { $OutPath } else { Join-Path $dir 'JagoPdfThumb.dll' }
 $icon = Join-Path $root 'build\icon.png'
 
-& $csc /nologo /target:library /platform:x64 /optimize+ `
+& $csc /nologo /target:library /platform:anycpu /optimize+ `
   "/out:$out" `
   /r:System.Drawing.dll `
   "/resource:$icon,JagoPdfThumb.icon.png" `

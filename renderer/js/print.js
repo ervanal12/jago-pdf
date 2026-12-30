@@ -1,6 +1,22 @@
 // Jago PDF - dialog Cetak gaya Adobe Acrobat dengan pratinjau dimensi & tombol Properti printer.
 // Halaman dirender ke gambar resolusi tinggi (JPEG) lalu dicetak lewat sistem cetak Chromium (Windows & Linux/CUPS).
 const Print = {
+  defaultDocState(d) {
+    const defRange = d && d.n > 1 ? `1-${d.n}` : '1';
+    return {
+      range: 'all',
+      rangeText: defRange,
+      _defRange: defRange,
+      subset: 'all',
+      reverse: false,
+      copies: 1,
+      collate: true,
+      scale: 'shrink',
+      paper: 'A4',
+      autoRotate: true,
+      matchPdfSize: false,
+    };
+  },
   pages(v, d) {
     let list;
     if (v.range === 'cur') list = [V.cur];
@@ -74,18 +90,40 @@ const Print = {
     await Docs.flush(d);
     let printers = []; try { printers = await kt.printers(); } catch (e) { /* tidak ada printer */ }
     const saved = store.get('print', {}), defP = (printers.find((p) => p.isDefault) || printers[0] || {}).name || '__pdf';
+    const defDoc = Print.defaultDocState(d);
+    const curDoc = d.printState ? { ...defDoc, ...d.printState } : defDoc;
+    if (d.printState && curDoc.rangeText === curDoc._defRange && defDoc._defRange !== curDoc._defRange) {
+      curDoc.rangeText = defDoc._defRange;
+      curDoc._defRange = defDoc._defRange;
+    }
     const S = {
       printer: printers.some((p) => p.name === saved.printer) ? saved.printer : defP,
-      range: saved.range || 'all', rangeText: saved.rangeText || String((V.cur || 0) + 1),
-      subset: saved.subset || 'all', reverse: !!saved.reverse,
-      copies: Math.max(1, +saved.copies || 1), collate: saved.collate !== false,
-      scale: saved.scale || 'shrink', paper: saved.paper && saved.paper !== 'auto' ? saved.paper : 'A4',
-      autoRotate: saved.autoRotate !== false, matchPdfSize: saved.matchPdfSize ?? (saved.paper === 'auto'),
+      range: curDoc.range,
+      rangeText: curDoc.rangeText,
+      _defRange: curDoc._defRange,
+      subset: curDoc.subset,
+      reverse: !!curDoc.reverse,
+      copies: Math.max(1, +curDoc.copies || 1),
+      collate: curDoc.collate !== false,
+      scale: curDoc.scale || 'shrink',
+      paper: curDoc.paper && curDoc.paper !== 'auto' ? curDoc.paper : 'A4',
+      autoRotate: curDoc.autoRotate !== false,
+      matchPdfSize: !!curDoc.matchPdfSize,
       printToFile: !!saved.printToFile || (defP === '__pdf' && !printers.length),
       printBlack: !!saved.printBlack || saved.color === 'gray',
-      colorMode: saved.color === 'cmyk' ? 'cmyk' : 'native',
+      colorMode: saved.colorMode === 'cmyk' || saved.color === 'cmyk' ? 'cmyk' : 'native',
       duplex: saved.duplex || 'simplex', dpi: String(saved.dpi || 300),
     };
+    const saveDocState = () => {
+      d.printState = {
+        range: S.range, rangeText: S.rangeText, _defRange: S._defRange,
+        subset: S.subset, reverse: S.reverse,
+        copies: S.copies, collate: S.collate,
+        scale: S.scale, paper: S.paper,
+        autoRotate: S.autoRotate, matchPdfSize: S.matchPdfSize,
+      };
+    };
+    saveDocState();
     const effectiveColor = () => (S.printBlack ? 'gray' : S.colorMode);
     const effectivePaper = () => (S.matchPdfSize ? 'auto' : S.paper);
     const effectiveOrient = () => (S.autoRotate ? 'auto' : 'portrait');
@@ -178,6 +216,7 @@ const Print = {
 
     let pv = 0, token = 0;
     const refresh = async () => {
+      saveDocState();
       const pInfo = printers.find((p) => p.name === S.printer);
       const isPdf = S.printer === '__pdf' || S.printToFile;
       E.propsBtn.disabled = S.printer === '__pdf';
@@ -211,7 +250,15 @@ const Print = {
 
     const doPrint = async (close, back) => {
       const dlg = back.firstChild;
-      store.set('print', { ...S, color: effectiveColor(), paper: effectivePaper() });
+      saveDocState();
+      store.set('print', {
+        printer: S.printer,
+        dpi: S.dpi,
+        colorMode: S.colorMode,
+        duplex: S.duplex,
+        printToFile: S.printToFile,
+        printBlack: S.printBlack,
+      });
       const toPdf = S.printer === '__pdf' || S.printToFile;
       try {
         dlg.classList.add('busy');
@@ -226,7 +273,7 @@ const Print = {
           jobPages.push({ path: await kt.tempWrite(new Uint8Array(await blob.arrayBuffer())), sheetW: L.sheetW, sheetH: L.sheetH, x: L.x, y: L.y, w: L.w, h: L.h });
         }
         status('Mengirim ke ' + (toPdf ? 'berkas PDF' : 'printer') + '…');
-        const r = await kt.printJob({ pages: jobPages, printer: S.printer, copies: S.copies, duplex: S.duplex, color: effectiveColor() !== 'gray', toPdf });
+        const r = await kt.printJob({ pages: jobPages, printer: S.printer, copies: S.copies, duplex: S.duplex, color: effectiveColor() !== 'gray', toPdf, title: d.name });
         if (toPdf) {
           const p = await kt.saveDialog({ name: stripExt(d.name) + '_cetak.pdf' });
           if (!p) { dlg.classList.remove('busy'); status('Siap'); return; }
