@@ -2,6 +2,7 @@
 $clsid = '{8A4C6E21-5F9B-4D13-9C72-3E8A1F6B4D09}'
 $thumbGuid = '{E357FCCD-A995-4576-B01F-234630154E96}'
 Remove-Item -Path "HKCU:\Software\Classes\CLSID\$clsid" -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item -Path "HKLM:\Software\Classes\CLSID\$clsid" -Recurse -Force -ErrorAction SilentlyContinue
 Remove-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Shell Extensions\Approved' -Name $clsid -ErrorAction SilentlyContinue
 
 $targets = [System.Collections.Generic.List[string]]::new()

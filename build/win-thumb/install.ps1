@@ -28,6 +28,27 @@ foreach ($k in @($inprocKey, $verKey)) {
 Set-ItemProperty -Path $inprocKey -Name '(Default)' -Value 'mscoree.dll'
 Set-ItemProperty -Path $inprocKey -Name 'ThreadingModel' -Value 'Both'
 
+# Bila berjalan sebagai Administrator (UAC mati / Built-in Admin), cerminkan CLSID ke HKLM agar COM/Explorer elevated tetap membacanya
+try {
+  $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+  if ($isAdmin) {
+    $lmClsid = "HKLM:\Software\Classes\CLSID\$clsid"
+    $lmInproc = "$lmClsid\InprocServer32"
+    $lmVer = "$lmInproc\1.0.0.0"
+    New-Item -Path $lmVer -Force | Out-Null
+    Set-ItemProperty -Path $lmClsid -Name '(Default)' -Value 'Jago PDF Thumbnail Provider'
+    Remove-ItemProperty -Path $lmClsid -Name 'DisableProcessIsolation' -ErrorAction SilentlyContinue
+    foreach ($k in @($lmInproc, $lmVer)) {
+      Set-ItemProperty -Path $k -Name 'Class' -Value 'JagoPdfThumb.PdfThumbnailProvider'
+      Set-ItemProperty -Path $k -Name 'Assembly' -Value $asmName
+      Set-ItemProperty -Path $k -Name 'RuntimeVersion' -Value 'v4.0.30319'
+      Set-ItemProperty -Path $k -Name 'CodeBase' -Value $codeBase
+    }
+    Set-ItemProperty -Path $lmInproc -Name '(Default)' -Value 'mscoree.dll'
+    Set-ItemProperty -Path $lmInproc -Name 'ThreadingModel' -Value 'Both'
+  }
+} catch {}
+
 # Daftarkan ke daftar Shell Extensions\Approved agar tetap aktif saat kebijakan keamanan ekstensi menyala
 $approvedKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Shell Extensions\Approved'
 New-Item -Path $approvedKey -Force | Out-Null

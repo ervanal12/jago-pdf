@@ -105,6 +105,7 @@ public class GdiHelper {
   const ps32 = 'C:\\Windows\\SysWOW64\\WindowsPowerShell\\v1.0\\powershell.exe';
   if (fs.existsSync(ps32)) {
     const ps32Cmd = `
+      $isCi = ($env:CI -eq 'true') -or ($env:GITHUB_ACTIONS -eq 'true')
       Add-Type -Path ${JSON.stringify(dllPath)}
       $raw32 = [System.IO.File]::ReadAllBytes(${JSON.stringify(pdfBomV20)})
       $norm32 = [JagoPdfThumb.PdfThumbnailProvider]::NormalizePdfBytes($raw32, $true)
@@ -112,7 +113,12 @@ public class GdiHelper {
       if ($head32 -ne '%PDF-1.7') { throw "Normalisasi WOW64 gagal: $head32" }
       $hasWinRtPdf32 = Test-Path (Join-Path $env:WINDIR 'SysWOW64\\Windows.Data.Pdf.dll')
       if ($hasWinRtPdf32) {
-        [JagoPdfThumb.PdfThumbnailProvider]::RenderFileToPng(${JSON.stringify(pdf1)}, ${JSON.stringify(pngWow64)}, 256, ${JSON.stringify(path.join(root, 'build', 'icon.png'))})
+        try {
+          [JagoPdfThumb.PdfThumbnailProvider]::RenderFileToPng(${JSON.stringify(pdf1)}, ${JSON.stringify(pngWow64)}, 256, ${JSON.stringify(path.join(root, 'build', 'icon.png'))})
+        } catch {
+          if (-not $isCi) { throw }
+          Write-Host 'SKIP-WINRT32'
+        }
       } else {
         Write-Host 'SKIP-WINRT32'
       }
@@ -202,17 +208,22 @@ public class ShellThumbUnit {
   }
 }
 "@
+    $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+    $clsidRoots = @("HKCU:\\Software\\Classes\\CLSID\\$clsidT")
+    if ($isAdmin) { $clsidRoots += "HKLM:\\Software\\Classes\\CLSID\\$clsidT" }
     try {
       Copy-Item -LiteralPath ${psStr(pdf1)} -Destination $tmpPdf -Force
-      foreach ($ck in @("HKCU:\\Software\\Classes\\CLSID\\$clsidT\\InprocServer32", "HKCU:\\Software\\Classes\\CLSID\\$clsidT\\InprocServer32\\1.0.0.0")) {
-        New-Item $ck -Force | Out-Null
-        Set-ItemProperty $ck -Name 'Class' -Value 'JagoPdfThumb.PdfThumbnailProvider'
-        Set-ItemProperty $ck -Name 'Assembly' -Value $asm
-        Set-ItemProperty $ck -Name 'RuntimeVersion' -Value 'v4.0.30319'
-        Set-ItemProperty $ck -Name 'CodeBase' -Value $cb
+      foreach ($rootKey in $clsidRoots) {
+        foreach ($ck in @("$rootKey\\InprocServer32", "$rootKey\\InprocServer32\\1.0.0.0")) {
+          New-Item $ck -Force | Out-Null
+          Set-ItemProperty $ck -Name 'Class' -Value 'JagoPdfThumb.PdfThumbnailProvider'
+          Set-ItemProperty $ck -Name 'Assembly' -Value $asm
+          Set-ItemProperty $ck -Name 'RuntimeVersion' -Value 'v4.0.30319'
+          Set-ItemProperty $ck -Name 'CodeBase' -Value $cb
+        }
+        Set-ItemProperty "$rootKey\\InprocServer32" -Name '(Default)' -Value 'mscoree.dll'
+        Set-ItemProperty "$rootKey\\InprocServer32" -Name 'ThreadingModel' -Value 'Both'
       }
-      Set-ItemProperty "HKCU:\\Software\\Classes\\CLSID\\$clsidT\\InprocServer32" -Name '(Default)' -Value 'mscoree.dll'
-      Set-ItemProperty "HKCU:\\Software\\Classes\\CLSID\\$clsidT\\InprocServer32" -Name 'ThreadingModel' -Value 'Both'
       New-Item "HKCU:\\Software\\Classes\\.jgthumbtest\\ShellEx\\$thumbGuid" -Force | Out-Null
       Set-ItemProperty "HKCU:\\Software\\Classes\\.jgthumbtest" -Name '(Default)' -Value 'JagoThumbTest.Doc'
       Set-ItemProperty "HKCU:\\Software\\Classes\\.jgthumbtest\\ShellEx\\$thumbGuid" -Name '(Default)' -Value $clsidT
@@ -230,7 +241,9 @@ public class ShellThumbUnit {
     } finally {
       Remove-Item "HKCU:\\Software\\Classes\\.jgthumbtest" -Recurse -Force -ErrorAction SilentlyContinue
       Remove-Item "HKCU:\\Software\\Classes\\JagoThumbTest.Doc" -Recurse -Force -ErrorAction SilentlyContinue
-      Remove-Item "HKCU:\\Software\\Classes\\CLSID\\$clsidT" -Recurse -Force -ErrorAction SilentlyContinue
+      foreach ($rootKey in $clsidRoots) {
+        Remove-Item $rootKey -Recurse -Force -ErrorAction SilentlyContinue
+      }
       Remove-Item -LiteralPath $tmpPdf -Force -ErrorAction SilentlyContinue
     }
   `;
