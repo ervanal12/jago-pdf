@@ -29,6 +29,14 @@ fs.mkdirSync(out, { recursive: true });
   assert.strictEqual(Updater.pickAsset([], 'win32'), null);
   console.log('ok   pickAsset memilih .exe di Windows dan .AppImage/.deb di Linux');
 
+  // 2b. Pengaman notifikasi otomatis: hanya muncul bila aset installer sesuai OS tersedia
+  assert.strictEqual(Updater.isAutoNotifyReady({ ok: true, hasUpdate: true, asset: null }), false);
+  assert.strictEqual(Updater.isAutoNotifyReady({ ok: true, hasUpdate: true, asset: { name: 'x.exe', url: '' } }), false);
+  assert.strictEqual(Updater.isAutoNotifyReady({ ok: true, hasUpdate: false, asset: { name: 'x.exe', url: 'https://example.com/x.exe' } }), false);
+  assert.strictEqual(Updater.isAutoNotifyReady({ ok: false, hasUpdate: true, asset: { name: 'x.exe', url: 'https://example.com/x.exe' } }), false);
+  assert.strictEqual(Updater.isAutoNotifyReady({ ok: true, hasUpdate: true, asset: { name: 'Jago-PDF-Setup-1.0.6.exe', url: 'https://example.com/Jago-PDF-Setup-1.0.6.exe' } }), true);
+  console.log('ok   isAutoNotifyReady mencegah notifikasi otomatis bila aset installer belum ada');
+
   // 3. Server HTTP lokal palsu untuk uji checkUpdate + downloadAsset (termasuk redirect 302, progres, & batal)
   const payload = Buffer.alloc(128 * 1024, 0x4A); // 128 KB
   const server = http.createServer((req, res) => {

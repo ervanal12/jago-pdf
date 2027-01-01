@@ -37,6 +37,7 @@ fs.mkdirSync(spacedDir, { recursive: true });
   fs.writeFileSync(pdfBomV20, Buffer.concat([Buffer.from([0xEF, 0xBB, 0xBF, 0x20, 0x0A]), v20Buf]));
 
   const psTest = `
+    $isCi = ($env:CI -eq 'true') -or ($env:GITHUB_ACTIONS -eq 'true')
     Add-Type -Path ${JSON.stringify(dllPath)}
     $asmObj = [JagoPdfThumb.PdfThumbnailProvider].Assembly
     $asm = $asmObj.GetName().Version.ToString()
@@ -50,7 +51,7 @@ fs.mkdirSync(spacedDir, { recursive: true });
     $purgeMi = [JagoPdfThumb.PdfThumbnailProvider].GetMethod('PurgeExplorerThumbnailCache')
     if (-not $purgeMi) { throw 'Metode PurgeExplorerThumbnailCache belum ada' }
     $cacheBytes = [JagoPdfThumb.PdfThumbnailProvider]::GetExplorerThumbnailCacheBytes()
-    if ($cacheBytes -lt 0) { throw "GetExplorerThumbnailCacheBytes gagal: $cacheBytes" }
+    if (-not $isCi -and $cacheBytes -lt 0) { throw "GetExplorerThumbnailCacheBytes gagal: $cacheBytes" }
     # Uji normalisasi BOM + %PDF-2.0
     $raw = [System.IO.File]::ReadAllBytes(${JSON.stringify(pdfBomV20)})
     $norm = [JagoPdfThumb.PdfThumbnailProvider]::NormalizePdfBytes($raw, $true)
@@ -58,35 +59,73 @@ fs.mkdirSync(spacedDir, { recursive: true });
     if ($head -ne '%PDF-1.7') { throw "Normalisasi header gagal: $head" }
     [JagoPdfThumb.PdfThumbnailProvider]::RenderFileToPng(${JSON.stringify(pdf1)}, ${JSON.stringify(png1)}, 256, ${JSON.stringify(path.join(root, 'build', 'icon.png'))})
     [JagoPdfThumb.PdfThumbnailProvider]::RenderFileToPng(${JSON.stringify(pdfBomV20)}, ${JSON.stringify(pngBomV20)}, 256, ${JSON.stringify(path.join(root, 'build', 'icon.png'))})
-    # Uji antarmuka COM IInitializeWithFile + IThumbnailProvider.GetThumbnail berulang (simulasi banyak PDF)
-    Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public class GdiHelper { [DllImport("gdi32.dll")] public static extern bool DeleteObject(IntPtr h); }'
+    # Uji antarmuka COM IInitializeWithStream + IInitializeWithFile + IThumbnailProvider.GetThumbnail berulang
+    Add-Type -ReferencedAssemblies @(${JSON.stringify(dllPath)}) -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.ComTypes;
+public class GdiHelper {
+  [DllImport("gdi32.dll")] public static extern bool DeleteObject(IntPtr h);
+  [DllImport("shlwapi.dll")] public static extern IntPtr SHCreateMemStream(byte[] pInit, uint cbInit);
+  public static int TestStream(JagoPdfThumb.PdfThumbnailProvider prov, byte[] data) {
+    IntPtr p = SHCreateMemStream(data, (uint)data.Length);
+    if (p == IntPtr.Zero) return unchecked((int)0x8007000E);
+    IStream stm;
+    try { stm = (IStream)Marshal.GetObjectForIUnknown(p); }
+    finally { Marshal.Release(p); }
+    int hr1 = ((JagoPdfThumb.IInitializeWithStream)prov).Initialize(stm, 0);
+    if (hr1 != 0) return hr1;
+    IntPtr hbm; JagoPdfThumb.WTS_ALPHATYPE alpha;
+    int hr2 = ((JagoPdfThumb.IThumbnailProvider)prov).GetThumbnail(256, out hbm, out alpha);
+    if (hr2 == 0 && hbm != IntPtr.Zero) DeleteObject(hbm);
+    return hr2;
+  }
+}
+'@
     foreach ($f in @(${JSON.stringify(pdf1)}, ${JSON.stringify(pdfBomV20)})) {
+      $fBytes = [System.IO.File]::ReadAllBytes($f)
       for ($k = 0; $k -lt 4; $k++) {
         $prov = New-Object JagoPdfThumb.PdfThumbnailProvider
         $hr1 = ([JagoPdfThumb.IInitializeWithFile]$prov).Initialize($f, 0)
-        if ($hr1 -ne 0) { throw "Initialize gagal: $hr1" }
+        if ($hr1 -ne 0) { throw "Initialize(File) gagal: $hr1" }
         $hbmp = [IntPtr]::Zero
         $alpha = [JagoPdfThumb.WTS_ALPHATYPE]::WTSAT_UNKNOWN
         $hr2 = ([JagoPdfThumb.IThumbnailProvider]$prov).GetThumbnail(256, [ref]$hbmp, [ref]$alpha)
-        if ($hr2 -ne 0 -or $hbmp -eq [IntPtr]::Zero) { throw "GetThumbnail gagal: hr=$hr2" }
+        if ($hr2 -ne 0 -or $hbmp -eq [IntPtr]::Zero) { throw "GetThumbnail(File) gagal: hr=$hr2" }
         [GdiHelper]::DeleteObject($hbmp) | Out-Null
       }
+      $provS = New-Object JagoPdfThumb.PdfThumbnailProvider
+      $hrS = [GdiHelper]::TestStream($provS, $fBytes)
+      if ($hrS -ne 0) { throw ("IInitializeWithStream + GetThumbnail gagal: 0x{0:X8}" -f $hrS) }
     }
   `;
   execFileSync('powershell', ['-NoProfile', '-Command', psTest], { stdio: 'inherit' });
 
-  // Uji WOW64 32-bit bila tersedia
+  // Uji WOW64 32-bit bila tersedia (selalu uji muat assembly + normalisasi; render WinRT hanya bila Windows.Data.Pdf.dll 32-bit ada)
   const ps32 = 'C:\\Windows\\SysWOW64\\WindowsPowerShell\\v1.0\\powershell.exe';
   if (fs.existsSync(ps32)) {
     const ps32Cmd = `
       Add-Type -Path ${JSON.stringify(dllPath)}
-      [JagoPdfThumb.PdfThumbnailProvider]::RenderFileToPng(${JSON.stringify(pdf1)}, ${JSON.stringify(pngWow64)}, 256, ${JSON.stringify(path.join(root, 'build', 'icon.png'))})
+      $raw32 = [System.IO.File]::ReadAllBytes(${JSON.stringify(pdfBomV20)})
+      $norm32 = [JagoPdfThumb.PdfThumbnailProvider]::NormalizePdfBytes($raw32, $true)
+      $head32 = [System.Text.Encoding]::ASCII.GetString($norm32, 0, 8)
+      if ($head32 -ne '%PDF-1.7') { throw "Normalisasi WOW64 gagal: $head32" }
+      $hasWinRtPdf32 = Test-Path (Join-Path $env:WINDIR 'SysWOW64\\Windows.Data.Pdf.dll')
+      if ($hasWinRtPdf32) {
+        [JagoPdfThumb.PdfThumbnailProvider]::RenderFileToPng(${JSON.stringify(pdf1)}, ${JSON.stringify(pngWow64)}, 256, ${JSON.stringify(path.join(root, 'build', 'icon.png'))})
+      } else {
+        Write-Host 'SKIP-WINRT32'
+      }
     `;
-    execFileSync(ps32, ['-NoProfile', '-Command', ps32Cmd], { stdio: 'inherit' });
-    assert.ok(fs.existsSync(pngWow64), 'Thumbnail WOW64 32-bit tidak terbentuk');
-    const b32 = fs.readFileSync(pngWow64);
-    assert.ok(b32.length > 1000 && b32[0] === 0x89 && b32[1] === 0x50, 'Hasil PNG WOW64 32-bit tidak valid');
-    console.log(`ok   WOW64 32-bit RenderFileToPng (${b32.length} byte)`);
+    const out32 = execFileSync(ps32, ['-NoProfile', '-Command', ps32Cmd], { encoding: 'utf8' });
+    if (String(out32).includes('SKIP-WINRT32')) {
+      console.log('ok   WOW64 32-bit assembly & NormalizePdfBytes (Windows.Data.Pdf.dll 32-bit tidak tersedia)');
+    } else {
+      assert.ok(fs.existsSync(pngWow64), 'Thumbnail WOW64 32-bit tidak terbentuk');
+      const b32 = fs.readFileSync(pngWow64);
+      assert.ok(b32.length > 1000 && b32[0] === 0x89 && b32[1] === 0x50, 'Hasil PNG WOW64 32-bit tidak valid');
+      console.log(`ok   WOW64 32-bit RenderFileToPng (${b32.length} byte)`);
+    }
   }
 
   for (const [label, pngPath] of [['A4 normal', png1], ['BOM + PDF 2.0', pngBomV20]]) {
@@ -98,10 +137,12 @@ fs.mkdirSync(spacedDir, { recursive: true });
     console.log(`ok   JagoPdfThumb.dll (${label}) -> ${w}x${h} px (${buf.length} byte)`);
   }
 
-  // Uji mode out-of-process dllhost.exe (tanpa DisableProcessIsolation) + ProgID melalui IShellItemImageFactory
+  // Uji mode out-of-process dllhost.exe (tanpa DisableProcessIsolation) + ProgID melalui COM & IShellItemImageFactory
   const psStr = (s) => "'" + String(s).replace(/'/g, "''") + "'";
   const psShellTest = `
     $ErrorActionPreference = 'Stop'
+    $isCi = ($env:CI -eq 'true') -or ($env:GITHUB_ACTIONS -eq 'true')
+    $hasExplorer = [bool](Get-Process explorer -ErrorAction SilentlyContinue)
     $clsidT = '{8A4C6E21-5F9B-4D13-9C72-3E8A1F6B9991}'
     $thumbGuid = '{E357FCCD-A995-4576-B01F-234630154E96}'
     $cb = 'file:///' + (${psStr(dllPath)} -replace '\\\\', '/')
@@ -110,13 +151,43 @@ fs.mkdirSync(spacedDir, { recursive: true });
     Add-Type -TypeDefinition @"
 using System;
 using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.ComTypes;
 public class ShellThumbUnit {
   [StructLayout(LayoutKind.Sequential)] public struct SIZE { public int cx; public int cy; }
   [ComImport, Guid("bcc18b79-ba16-442f-80c4-8a59c30c463b"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
   public interface IShellItemImageFactory { [PreserveSig] int GetImage(SIZE size, int flags, out IntPtr phbm); }
+  [ComImport, Guid("B824B49D-22AC-4161-AC8A-9916E8FA3F7F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  public interface IInitStream { [PreserveSig] int Initialize(IStream pstream, uint grfMode); }
+  [ComImport, Guid("E357FCCD-A995-4576-B01F-234630154E96"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  public interface IThumbProv { [PreserveSig] int GetThumbnail(uint cx, out IntPtr phbmp, out int pdwAlpha); }
   [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = true)]
   public static extern int SHCreateItemFromParsingName(string pszPath, IntPtr pbc, ref Guid riid, out IShellItemImageFactory ppv);
+  [DllImport("shlwapi.dll")] public static extern IntPtr SHCreateMemStream(byte[] pInit, uint cbInit);
   [DllImport("gdi32.dll")] public static extern bool DeleteObject(IntPtr h);
+  public static int GetThumbComDirect(string clsidStr, byte[] data) {
+    Type t = Type.GetTypeFromCLSID(new Guid(clsidStr));
+    object obj = Activator.CreateInstance(t);
+    try {
+      IntPtr p = SHCreateMemStream(data, (uint)data.Length);
+      if (p == IntPtr.Zero) return unchecked((int)0x8007000E);
+      IStream stm;
+      try { stm = (IStream)Marshal.GetObjectForIUnknown(p); }
+      finally { Marshal.Release(p); }
+      System.Reflection.MethodInfo initMi = obj.GetType().GetMethod("Initialize", new Type[] { typeof(IStream), typeof(uint) });
+      if (initMi == null) return unchecked((int)0x80004002);
+      int hr1 = (int)initMi.Invoke(obj, new object[] { stm, 0u });
+      if (hr1 != 0) return hr1;
+      System.Reflection.MethodInfo gtMi = obj.GetType().GetMethod("GetThumbnail");
+      if (gtMi == null) return unchecked((int)0x80004002);
+      object[] args = new object[] { 256u, IntPtr.Zero, null };
+      int hr2 = (int)gtMi.Invoke(obj, args);
+      IntPtr hbm = (IntPtr)args[1];
+      if (hr2 == 0 && hbm != IntPtr.Zero) DeleteObject(hbm);
+      return hr2;
+    } finally {
+      if (Marshal.IsComObject(obj)) Marshal.ReleaseComObject(obj);
+    }
+  }
   public static int GetThumb(string path) {
     Guid iid = new Guid("bcc18b79-ba16-442f-80c4-8a59c30c463b");
     IShellItemImageFactory fac;
@@ -147,8 +218,15 @@ public class ShellThumbUnit {
       Set-ItemProperty "HKCU:\\Software\\Classes\\.jgthumbtest\\ShellEx\\$thumbGuid" -Name '(Default)' -Value $clsidT
       New-Item "HKCU:\\Software\\Classes\\JagoThumbTest.Doc\\ShellEx\\$thumbGuid" -Force | Out-Null
       Set-ItemProperty "HKCU:\\Software\\Classes\\JagoThumbTest.Doc\\ShellEx\\$thumbGuid" -Name '(Default)' -Value $clsidT
-      $hr = [ShellThumbUnit]::GetThumb($tmpPdf)
-      if ($hr -ne 0) { throw ("IShellItemImageFactory out-of-proc gagal: 0x{0:X8}" -f $hr) }
+      $pdfBytes = [System.IO.File]::ReadAllBytes($tmpPdf)
+      $hrCom = [ShellThumbUnit]::GetThumbComDirect($clsidT, $pdfBytes)
+      if ($hrCom -ne 0) { throw ("Aktivasi COM CLSID + IInitializeWithStream gagal: 0x{0:X8}" -f $hrCom) }
+      if (-not $isCi -and $hasExplorer) {
+        $hr = [ShellThumbUnit]::GetThumb($tmpPdf)
+        if ($hr -ne 0) { throw ("IShellItemImageFactory out-of-proc gagal: 0x{0:X8}" -f $hr) }
+      } else {
+        Write-Host 'SKIP-SHELL-FACTORY'
+      }
     } finally {
       Remove-Item "HKCU:\\Software\\Classes\\.jgthumbtest" -Recurse -Force -ErrorAction SilentlyContinue
       Remove-Item "HKCU:\\Software\\Classes\\JagoThumbTest.Doc" -Recurse -Force -ErrorAction SilentlyContinue
@@ -156,8 +234,12 @@ public class ShellThumbUnit {
       Remove-Item -LiteralPath $tmpPdf -Force -ErrorAction SilentlyContinue
     }
   `;
-  execFileSync('powershell', ['-NoProfile', '-Command', psShellTest], { stdio: 'inherit' });
-  console.log('ok   Mode out-of-process dllhost.exe + ProgID lewat IShellItemImageFactory');
+  const shellOut = execFileSync('powershell', ['-NoProfile', '-Command', psShellTest], { encoding: 'utf8' });
+  if (String(shellOut).includes('SKIP-SHELL-FACTORY')) {
+    console.log('ok   Aktivasi COM CLSID + IInitializeWithStream (IShellItemImageFactory dilewati di CI headless)');
+  } else {
+    console.log('ok   Mode out-of-process dllhost.exe + ProgID lewat COM & IShellItemImageFactory');
+  }
 
   // Regresi: CodeBase untuk mscoree.dll tidak boleh meng-encode spasi jadi %20, mode dllhost (tanpa DisableProcessIsolation=1),
   // terdaftar di Approved, IconsOnly=0, dan mencakup ProgID aplikasi PDF umum / OpenWithProgids

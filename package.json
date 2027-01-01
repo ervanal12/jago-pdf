@@ -1,6 +1,6 @@
 {
   "name": "jago-pdf",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "description": "Jago PDF - pembaca, editor, imposisi dan kalkulator cetak untuk percetakan",
   "main": "main.js",
   "author": "Ervan Alfian",

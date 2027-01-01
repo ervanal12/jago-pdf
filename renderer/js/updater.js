@@ -17,7 +17,7 @@ const Updater = {
       if (Updater._busy || Updater._dlgOpen) return;
       try {
         const res = await kt.updateCheck();
-        if (!res || !res.ok || !res.hasUpdate) return;
+        if (!res || !res.ok || !res.hasUpdate || !res.asset || !res.asset.url) return;
         const skipped = store.get('updateSkipVer', '');
         if (skipped && skipped === res.latestVersion) return;
         Updater.showDialog(res);
@@ -88,10 +88,15 @@ const Updater = {
       btnSkip,
       h('div', { style: { display: 'flex', gap: '8px' } }, btnLater, btnInstall));
 
+    const missingAssetNote = (!info.asset || !info.asset.url)
+      ? h('div', { style: { padding: '8px 10px', borderRadius: '6px', background: '#fef3c7', border: '1px solid #fcd34d', color: '#92400e', fontSize: '12.5px' } },
+        'Berkas installer untuk sistem operasi ini belum tersedia pada rilis tersebut. Silakan cek kembali beberapa saat lagi atau buka halaman rilis.')
+      : null;
+
     const back = h('div', { class: 'back' },
       h('div', { class: 'dlg', 'data-dlg': 'updater' },
         h('h2', {}, 'Pembaruan Jago PDF tersedia'),
-        h('div', { class: 'body' }, badge, h('div', { style: { fontSize: '12px', fontWeight: '600' } }, 'Yang baru di versi ini:'), notesBox, progWrap, errTxt),
+        h('div', { class: 'body' }, badge, ...(missingAssetNote ? [missingAssetNote] : []), h('div', { style: { fontSize: '12px', fontWeight: '600' } }, 'Yang baru di versi ini:'), notesBox, progWrap, errTxt),
         foot));
     document.body.append(back);
 

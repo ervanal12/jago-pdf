@@ -227,7 +227,7 @@ if (Test-Path -LiteralPath $logPath) {
 } | ConvertTo-Json -Compress
 `;
   try {
-    const raw = await runPs(ps, 15000);
+    const raw = await runPs(ps, 30000);
     const data = JSON.parse(raw);
     const issues = evaluateIssues(data);
     return { ok: true, supported: true, platform: 'win32', ...data, issues, healthy: issues.length === 0 };

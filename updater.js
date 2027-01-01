@@ -39,6 +39,10 @@ function pickAsset(assets, platform = process.platform) {
   return { name: String(hit.name), url: String(hit.browser_download_url), size: Number(hit.size) || 0 };
 }
 
+function isAutoNotifyReady(res) {
+  return Boolean(res && res.ok && res.hasUpdate && res.asset && typeof res.asset.url === 'string' && res.asset.url.length > 0);
+}
+
 function isAllowedUrl(urlStr) {
   let u;
   try { u = new URL(urlStr); } catch (_) { return false; }
@@ -204,4 +208,4 @@ function launchInstaller(filePath, platform = process.platform, shellMod) {
   return { ok: true, shouldQuit: false, filePath };
 }
 
-module.exports = { DEFAULT_REPO, parseSemver, compareVersions, pickAsset, checkUpdate, downloadAsset, launchInstaller };
+module.exports = { DEFAULT_REPO, parseSemver, compareVersions, pickAsset, isAutoNotifyReady, checkUpdate, downloadAsset, launchInstaller };

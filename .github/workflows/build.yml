@@ -1,5 +1,5 @@
 # Membangun installer Windows (.exe) dan Linux (.AppImage + .deb) otomatis di GitHub.
-# Cara memicu: (1) tab Actions > build > Run workflow, atau (2) dorong tag versi, mis. v1.0.0 (hasilnya otomatis masuk halaman Releases).
+# Rilis hanya diterbitkan setelah build Windows DAN Linux keduanya berhasil.
 name: build
 on:
   workflow_dispatch: {}
@@ -10,18 +10,20 @@ permissions:
 jobs:
   build:
     strategy:
-      fail-fast: false
+      fail-fast: true
       matrix:
         include:
           - os: windows-latest
+            artifact: jago-pdf-windows
             cmd: npm run build:thumb && npx electron-builder --win nsis --x64 --publish never
             files: |
-              dist/*.exe
+              dist/Jago-PDF-Setup-*.exe
           - os: ubuntu-latest
+            artifact: jago-pdf-linux
             cmd: npx electron-builder --linux AppImage deb --x64 --publish never
             files: |
-              dist/*.AppImage
-              dist/*.deb
+              dist/Jago-PDF-*.AppImage
+              dist/Jago-PDF-*.deb
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -34,12 +36,32 @@ jobs:
       - run: ${{ matrix.cmd }}
       - uses: actions/upload-artifact@v4
         with:
-          name: jago-pdf-${{ matrix.os }}
+          name: ${{ matrix.artifact }}
           path: ${{ matrix.files }}
           if-no-files-found: error
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: Pastikan installer Windows (.exe) dan Linux (.AppImage/.deb) lengkap
+        run: |
+          mkdir -p release-out
+          find release-assets -type f \( -name "Jago-PDF-Setup-*.exe" -o -name "Jago-PDF-*.AppImage" -o -name "Jago-PDF-*.deb" \) -exec cp -v {} release-out/ \;
+          ls -lh release-out
+          test -n "$(ls release-out/Jago-PDF-Setup-*.exe 2>/dev/null)"
+          test -n "$(ls release-out/Jago-PDF-*.AppImage 2>/dev/null)"
+          test -n "$(ls release-out/Jago-PDF-*.deb 2>/dev/null)"
       - name: Lampirkan ke halaman Releases (hanya saat tag v*)
-        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: ${{ matrix.files }}
+          files: |
+            release-out/Jago-PDF-Setup-*.exe
+            release-out/Jago-PDF-*.AppImage
+            release-out/Jago-PDF-*.deb
           generate_release_notes: true
